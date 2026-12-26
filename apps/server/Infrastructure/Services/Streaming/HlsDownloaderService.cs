@@ -18,7 +18,6 @@ public class HlsDownloaderService : IHlsDownloaderService
     private readonly HashSet<string> _downloadedSegments = new(StringComparer.OrdinalIgnoreCase);
 
     private CancellationTokenSource? _recordingCts;
-    private Task? _recordingTask;
     private string? _playlistUrl;
     private string? _recordingName;
     private string? _recordingSessionName;
@@ -29,6 +28,7 @@ public class HlsDownloaderService : IHlsDownloaderService
 
     public bool IsRecording { get; private set; }
     public string? CurrentOutputDirectory { get; private set; }
+    public Task Completion { get; private set; } = Task.CompletedTask;
 
     public HlsDownloaderService(ILogger<HlsDownloaderService> logger, IHlsRecordingStorageService recordingStorageService)
         : this(logger, recordingStorageService, null)
@@ -38,12 +38,13 @@ public class HlsDownloaderService : IHlsDownloaderService
     public HlsDownloaderService(
         ILogger<HlsDownloaderService> logger,
         IHlsRecordingStorageService recordingStorageService,
-        Func<string, CancellationToken, Task<string?>>? sourceRefreshResolver)
+        Func<string, CancellationToken, Task<string?>>? sourceRefreshResolver,
+        HttpClient? httpClient = null)
     {
         _logger = logger;
         _recordingStorageService = recordingStorageService;
         _sourceRefreshResolver = sourceRefreshResolver;
-        _httpClient = new HttpClient();
+        _httpClient = httpClient ?? new HttpClient();
         _httpClient.DefaultRequestHeaders.TryAddWithoutValidation(
             "User-Agent",
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36");
@@ -77,10 +78,11 @@ public class HlsDownloaderService : IHlsDownloaderService
             _segmentCounter = 0;
             _downloadedSegments.Clear();
             _recordingCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var recordingToken = _recordingCts.Token;
             IsRecording = true;
 
             Log($"Recording started. Output: {CurrentOutputDirectory}");
-            _recordingTask = Task.Run(() => RunAsync(_recordingCts.Token), CancellationToken.None);
+            Completion = Task.Run(() => RunAsync(recordingToken), CancellationToken.None);
 
             return CurrentOutputDirectory;
         }
@@ -92,8 +94,7 @@ public class HlsDownloaderService : IHlsDownloaderService
 
     public async Task StopAsync(CancellationToken ct = default)
     {
-        Task? runningTask;
-        string? sessionNameToFlush;
+        Task runningTask;
 
         await _stateLock.WaitAsync(ct);
         try
@@ -103,40 +104,20 @@ public class HlsDownloaderService : IHlsDownloaderService
 
             Log("Stopping recording...");
             _recordingCts?.Cancel();
-            runningTask = _recordingTask;
-            sessionNameToFlush = _recordingSessionName;
+            runningTask = Completion;
         }
         finally
         {
             _stateLock.Release();
         }
 
-        if (runningTask is not null)
+        try
         {
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            var timeoutTask = Task.Delay(TimeSpan.FromSeconds(5), timeoutCts.Token);
-            var completed = await Task.WhenAny(runningTask, timeoutTask);
-            if (completed == runningTask)
-            {
-                timeoutCts.Cancel();
-                await runningTask;
-            }
-            else
-            {
-                Log("Stop timeout reached; recording task is still shutting down.");
-            }
+            await runningTask.WaitAsync(TimeSpan.FromSeconds(5), ct);
         }
-
-        if (!string.IsNullOrWhiteSpace(sessionNameToFlush))
+        catch (TimeoutException)
         {
-            try
-            {
-                await _recordingStorageService.FlushSessionAsync(sessionNameToFlush, ct);
-            }
-            catch (Exception ex)
-            {
-                Log($"Recording flush failed: {ex.Message}");
-            }
+            Log("Stop timeout reached; recording task is still shutting down.");
         }
     }
 
@@ -251,19 +232,6 @@ public class HlsDownloaderService : IHlsDownloaderService
         }
         finally
         {
-            await _stateLock.WaitAsync(CancellationToken.None);
-            try
-            {
-                IsRecording = false;
-                _recordingTask = null;
-                _recordingCts?.Dispose();
-                _recordingCts = null;
-            }
-            finally
-            {
-                _stateLock.Release();
-            }
-
             if (!string.IsNullOrWhiteSpace(_recordingSessionName))
             {
                 try
@@ -280,6 +248,9 @@ public class HlsDownloaderService : IHlsDownloaderService
             try
             {
                 _recordingSessionName = null;
+                _recordingCts?.Dispose();
+                _recordingCts = null;
+                IsRecording = false;
             }
             finally
             {

@@ -1,0 +1,106 @@
+using System.Collections.Concurrent;
+using Application.Abstractions;
+using Application.DTOs;
+using Domain.Enums;
+using IPTVAPI.Application.Abstractions;
+using IPTVAPI.Services;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+namespace Shortizle.Tests;
+
+[TestClass]
+public class AutoRecordingHostedServiceTests
+{
+    [TestMethod]
+    public async Task StopsBothChannelsAndWaitsForOneFinalFlushPerChannel()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var apiReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var channels = new Channels();
+        using var services = new ServiceCollection().AddSingleton<IIPTVService>(channels).BuildServiceProvider();
+        using var requests = new RecordingRequests();
+        var storage = new RecordingStorage();
+        using var service = new AutoRecordingHostedService(apiReady.Task, new ConfigurationBuilder().Build(),
+            services.GetRequiredService<IServiceScopeFactory>(), requests, storage,
+            NullLoggerFactory.Instance, NullLogger<AutoRecordingHostedService>.Instance);
+
+        await service.StartAsync(deadline.Token);
+        Assert.IsFalse(channels.Requested);
+        apiReady.SetResult();
+        await requests.BothStarted.Task.WaitAsync(deadline.Token);
+
+        var shutdown = service.StopAsync(deadline.Token);
+        try
+        {
+            await storage.BothFlushing.Task.WaitAsync(deadline.Token);
+            Assert.IsFalse(shutdown.IsCompleted);
+            CollectionAssert.AreEquivalent(new[] { "ChannelA", "ChannelB" }, storage.Flushed.ToArray());
+        }
+        finally
+        {
+            storage.FinishFlush.SetResult();
+            await shutdown.WaitAsync(deadline.Token);
+        }
+        CollectionAssert.AreEquivalent(new[] { "ChannelA", "ChannelB" }, storage.Flushed.ToArray());
+    }
+
+    private sealed class Channels : IIPTVService
+    {
+        public bool Requested { get; private set; }
+
+        public Task<IEnumerable<ContentDTO>> GetChannelsAsync()
+        {
+            Requested = true;
+            IEnumerable<ContentDTO> items = [
+                new() { Name = "ChannelA", Category = Category.TVChannel, Source = "https://example.invalid/a.m3u8" },
+                new() { Name = "ChannelB", Category = Category.TVChannel, Source = "https://example.invalid/b.m3u8" }
+            ];
+            return Task.FromResult(items);
+        }
+    }
+
+    private sealed class RecordingRequests : HttpMessageHandler, IHttpClientFactory
+    {
+        private int _started;
+        public TaskCompletionSource BothStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public HttpClient CreateClient(string name) => new(this, disposeHandler: false);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (Interlocked.Increment(ref _started) == 2)
+                BothStarted.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("Expected the recording request to be canceled.");
+        }
+    }
+
+    private sealed class RecordingStorage : IHlsRecordingStorageService
+    {
+        private int _flushCount;
+        public ConcurrentBag<string> Flushed { get; } = new();
+        public TaskCompletionSource BothFlushing { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource FinishFlush { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<string> InitializeSessionAsync(string sessionName, CancellationToken ct) => Task.FromResult(sessionName);
+
+        public Task FlushSessionAsync(string sessionName, CancellationToken ct)
+        {
+            Flushed.Add(sessionName);
+            if (Interlocked.Increment(ref _flushCount) == 2)
+                BothFlushing.TrySetResult();
+            return FinishFlush.Task.WaitAsync(ct);
+        }
+
+        public Task SaveSegmentAsync(string sessionName, string segmentFileName, Stream content, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<RecordingSegmentInfo>> ListSegmentsAsync(string sessionName, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<RecordingSegmentInfo>> ListUploadedSegmentsAsync(string sessionName, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<RecordingPlaylistSegmentInfo>> ListUploadedPlaylistSegmentsAsync(string sessionName, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<RecordingSegmentInfo>> ListLiveSegmentsAsync(string sessionName, CancellationToken ct) => throw new NotSupportedException();
+        public Task<RecordingSegmentReadResult?> OpenSegmentReadAsync(string sessionName, string fileName, long? rangeStart, long? rangeEnd, CancellationToken ct) => throw new NotSupportedException();
+        public Task<int> CleanupOldSegmentsAsync(TimeSpan maxRecordAge, CancellationToken ct) => throw new NotSupportedException();
+    }
+}
