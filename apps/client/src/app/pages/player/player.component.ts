@@ -45,6 +45,9 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
   editingSelector: string | null = null;
   private readonly preferredAudioGroupStorageKey = 'player_preferred_audio_group_v1';
   private preferredAudioAppliedSession = '';
+  private lastMouseX = -1;
+  private lastMouseY = -1;
+  private hiddenAt = 0;
   private manualAudioTrack = false;
   private audioTrackList?: AudioTrackList;
   private readonly audioTrackListener = () => this.refreshAudioTracks();
@@ -411,6 +414,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
 
   hideControls() {
     this.editingSelector = null;
+    this.hiddenAt = Date.now();
     if (this.controlsTimeout) {
       clearTimeout(this.controlsTimeout);
       this.controlsTimeout = undefined;
@@ -423,9 +427,16 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     this.cdr.detectChanges();
   }
 
-  @HostListener('window:mousemove')
+  @HostListener('window:mousemove', ['$event'])
+  onMouseMove(event: MouseEvent) {
+    if (event.clientX === this.lastMouseX && event.clientY === this.lastMouseY) return;
+    this.lastMouseX = event.clientX;
+    this.lastMouseY = event.clientY;
+    if (Date.now() - this.hiddenAt < 250) return;
+    this.resetControlsTimer();
+  }
+
   @HostListener('window:touchstart')
-  @HostListener('window:keydown')
   resetControlsTimer() {
     this.showControls = true;
     if (this.controlsTimeout) {
@@ -538,6 +549,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
+      this.resetControlsTimer();
       this.focusControl('play');
       return;
     }
