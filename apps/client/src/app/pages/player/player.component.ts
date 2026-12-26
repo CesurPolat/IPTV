@@ -217,8 +217,14 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     return this.editingSelector !== null;
   }
 
-  onSelectorBlur(name: string) {
-    if (this.editingSelector === name) this.editingSelector = null;
+  onSelectorBlur(name: string, event?: FocusEvent) {
+    const target = event?.currentTarget as HTMLElement | null;
+    const next = event?.relatedTarget as Node | null;
+    if (target && next && target.contains(next)) return;
+    if (this.editingSelector === name) {
+      this.editingSelector = null;
+      this.cdr.detectChanges();
+    }
   }
 
   get controlFocused(): boolean {
@@ -416,12 +422,18 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       event.preventDefault();
       if (this.editingSelector) {
         this.editingSelector = null;
+        this.cdr.detectChanges();
         return;
       }
       this.goBack();
       return;
     }
     if (!this.player) return;
+
+    if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && this.editingSelector) {
+      this.editingSelector = null;
+      this.cdr.detectChanges();
+    }
 
     const target = event.target instanceof HTMLElement ? event.target : null;
     const selector = target?.closest<HTMLElement>('.option-selector');
@@ -434,6 +446,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
         if (event.key === 'Enter' || event.key === ' ') {
           if (!event.repeat) {
             this.editingSelector = this.editingSelector === name ? null : name;
+            this.cdr.detectChanges();
           }
           return;
         }
