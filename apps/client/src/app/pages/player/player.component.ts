@@ -103,7 +103,11 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       this.playbackParams = params;
       this.sourceLoading = false;
       this.sourceError = '';
+      if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.option-arrow')) {
+        document.activeElement.blur();
+      }
       if (oldEpisode !== `${this.seriesUrl}:${this.seasonNumber}:${this.episodeNumber}` || oldSession !== newSession) {
+        this.editingSelector = null;
         this.manualSource = false;
         this.selectedSource = undefined;
         this.sourceAttempts = 0;
@@ -166,7 +170,12 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       if (this.episodeCompleted && this.seriesName) this.progress.save({ series: this.seriesUrl, name: this.seriesName, image: this.seriesImage, season: next.season, episode: next.episodeNumber, position: 0, updatedAt: Date.now(), ...(this.manualSource && this.sourceNumber ? { source: this.sourceNumber } : {}) });
       let url = await this.tvChannelsService.getVideoUrl(next.url);
       if (this.destroyed || generation !== this.generation) return;
-      if (this.manualSource && this.sourceNumber) url = await this.tvChannelsService.getAlternativeSource(url, this.sourceNumber);
+      if (this.manualSource && this.sourceNumber) {
+        const preferredGroup = this.readPreferredAudioGroup();
+        url = preferredGroup
+          ? await this.tvChannelsService.getAlternativeSource(url, this.sourceNumber, preferredGroup)
+          : await this.tvChannelsService.getAlternativeSource(url, this.sourceNumber);
+      }
       if (this.destroyed || generation !== this.generation) return;
       const navigated = await this.router.navigate(['/player'], { queryParams: {
         url, series: this.seriesUrl, season: next.season, episode: next.episodeNumber,
@@ -282,6 +291,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     this.sourceError = '';
     this.isPlaying = true;
     this.clearStallTimer();
+    this.resetControlsTimer();
   }
 
   private hasVideoFrame(): boolean {
@@ -307,6 +317,9 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     if (this.sourceLoading || this.nextEpisodeLoading || !this.isShortizleSource()) return;
     const number = (this.sourceNumber || 1) + direction;
     if (number < 1) return;
+    if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.option-arrow')) {
+      document.activeElement.blur();
+    }
     this.manualSource = true;
     this.selectedSource = number;
     this.player?.pause?.();
@@ -385,7 +398,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       clearTimeout(this.controlsTimeout);
     }
     this.controlsTimeout = setTimeout(() => {
-      if (this.isPlaying && !this.selectorFocused && !this.sourceLoading && !this.nextEpisodeLoading) {
+      if (this.isPlaying && !this.selectorFocused && !this.selectorEditing && !this.sourceLoading && !this.nextEpisodeLoading) {
         const focused = document.activeElement;
         if (focused instanceof HTMLElement && this.host.nativeElement.contains(focused)) focused.blur();
         this.showControls = false;
@@ -727,6 +740,9 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
 
   async changeAudioGroup(group: string, persist = true) {
     if (!this.audioGroups.includes(group) || group === this.selectedAudioGroup || this.sourceLoading || this.nextEpisodeLoading) return;
+    if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.option-arrow')) {
+      document.activeElement.blur();
+    }
     if (persist) this.savePreferredAudioGroup(group);
     const generation = this.generation;
     const position = this.player?.currentTime?.() || this.currentTime;
