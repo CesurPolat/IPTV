@@ -67,7 +67,7 @@ public sealed class AutoRecordingHostedService(
         {
             using var client = httpClients.CreateClient();
             var recorder = new HlsDownloaderService(loggerFactory.CreateLogger<HlsDownloaderService>(),
-                storage, RefreshSourceAsync, client);
+                storage, (_, cancellationToken) => RefreshSourceAsync(channel.ChannelId, cancellationToken), client);
             await recorder.StartAsync(channel.Source, channel.Name, stoppingToken);
             logger.LogInformation("Auto recording started for {ChannelName}", channel.Name);
             await recorder.Completion;
@@ -94,11 +94,11 @@ public sealed class AutoRecordingHostedService(
         return (await service.GetChannelsAsync()).ToArray();
     }
 
-    private async Task<string?> RefreshSourceAsync(string recordingName, CancellationToken cancellationToken)
+    private async Task<string?> RefreshSourceAsync(string channelId, CancellationToken cancellationToken)
     {
-        var channels = await LoadChannelsAsync().WaitAsync(cancellationToken);
-        var normalizedName = NormalizeChannelName(recordingName);
-        return channels.FirstOrDefault(channel => NormalizeChannelName(channel.Name) == normalizedName)?.Source;
+        using var scope = scopes.CreateScope();
+        var service = scope.ServiceProvider.GetRequiredService<IIPTVService>();
+        return await service.RefreshChannelSourceAsync(channelId, cancellationToken);
     }
 
     private static string NormalizeChannelName(string? name) =>

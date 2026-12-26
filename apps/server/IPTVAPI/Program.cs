@@ -1,6 +1,8 @@
 using Persistence;
 using Infrastructure;
+using Application.Abstractions;
 using Application.Helpers;
+using Application.Services;
 using IPTVAPI.Hubs;
 using IPTVAPI.Hubs.Archillect;
 using IPTVAPI.Application.Abstractions;
@@ -32,6 +34,7 @@ builder.Services.AddSwaggerGen();
 // Register application services and repositories
 builder.Services.AddPersistence();
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddTransient<IIPTVService, IPTVService>();
 
 // Register the ArchillectBroadcaster as a singleton
 builder.Services.AddSingleton<IArchillectBroadcaster, ArchillectBroadcaster>();

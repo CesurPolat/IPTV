@@ -60,6 +60,9 @@ public class AutoRecordingHostedServiceTests
             ];
             return Task.FromResult(items);
         }
+
+        public Task<string?> RefreshChannelSourceAsync(string channelId, CancellationToken cancellationToken) =>
+            throw new InvalidOperationException("No source refresh is expected during this test.");
     }
 
     private sealed class RecordingRequests : HttpMessageHandler, IHttpClientFactory

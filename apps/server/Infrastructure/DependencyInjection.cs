@@ -1,5 +1,6 @@
 ﻿using Application.Abstractions;
 using Infrastructure.Services.BroadcastScheduleServices;
+using Infrastructure.Services.Scraping;
 using IPTVAPI.Application.Abstractions;
 using IPTVAPI.Infrastructure.Services.ArchillectTV;
 using IPTVAPI.Infrastructure.Services.SocketIO;
@@ -16,6 +17,7 @@ namespace Infrastructure
         public static void AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
         {
             services.AddTransient<IBroadcastScheduleService, BroadcastScheduleService>();
+            services.AddTransient<IChannelSourceResolver, ChannelSourceResolver>();
             services.AddKeyedTransient<IStreamingService, DizipalService>("Dizipal");
             services.AddKeyedTransient<IStreamingService, RoketdiziService>("Roketdizi");
             services.AddSingleton<Infrastructure.Services.Streaming.Shortizle.ShortizleService>();
