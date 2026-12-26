@@ -398,6 +398,20 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     }
   }
 
+  hideControls() {
+    this.editingSelector = null;
+    if (this.controlsTimeout) {
+      clearTimeout(this.controlsTimeout);
+      this.controlsTimeout = undefined;
+    }
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && this.host.nativeElement.contains(focused)) {
+      focused.blur();
+    }
+    this.showControls = false;
+    this.cdr.detectChanges();
+  }
+
   @HostListener('window:mousemove')
   @HostListener('window:touchstart')
   @HostListener('window:keydown')
@@ -473,7 +487,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
         if (event.key === 'ArrowUp') {
           this.focusControl('seek', 'back');
         } else if (event.key === 'ArrowDown') {
-          selector.blur();
+          this.hideControls();
         } else {
           const controls = this.controlRowElements();
           const index = controls.indexOf(selector);
@@ -492,7 +506,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       if (event.key === 'ArrowUp') this.focusControl(name === 'seek' ? 'back' : 'seek', 'back');
       else if (event.key === 'ArrowDown') {
         if (name === 'seek' || name === 'back') this.focusControl('play');
-        else control.blur();
+        else this.hideControls();
       } else {
         const controls = this.controlRowElements();
         const index = controls.indexOf(control);
