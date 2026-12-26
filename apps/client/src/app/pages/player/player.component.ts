@@ -503,9 +503,12 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       if (name === 'seek' && ['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
       event.preventDefault();
       this.resetControlsTimer();
-      if (event.key === 'ArrowUp') this.focusControl(name === 'seek' ? 'back' : 'seek', 'back');
-      else if (event.key === 'ArrowDown') {
-        if (name === 'seek' || name === 'back') this.focusControl('play');
+      if (event.key === 'ArrowUp') {
+        if (name === 'back') this.hideControls();
+        else this.focusControl(name === 'seek' ? 'back' : 'seek', 'back');
+      } else if (event.key === 'ArrowDown') {
+        if (name === 'back') this.focusControl('seek', 'play');
+        else if (name === 'seek') this.focusControl('play');
         else this.hideControls();
       } else {
         const controls = this.controlRowElements();
