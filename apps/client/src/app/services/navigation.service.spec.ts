@@ -8,6 +8,7 @@ import { NavigationService } from './navigation.service';
 import { PlayerComponent } from '../pages/player/player.component';
 import { TvChannelsService } from './tv-channels.service';
 import { SeriesProgressService } from './series-progress.service';
+import { AppSettingsStore } from '../state/app-settings.store';
 
 @Component({ standalone: true, template: '' })
 class EmptyPage {}
@@ -66,7 +67,10 @@ describe('App back navigation', () => {
 
   it('handles player back before media is initialized without reloading the app', () => {
     spyOn(navigation, 'back');
-    const player = new PlayerComponent({} as ChangeDetectorRef, {} as ActivatedRoute, navigation, {} as TvChannelsService, router, TestBed.inject(SeriesProgressService), new ElementRef(document.createElement('div')));
+    const player = new PlayerComponent(
+      {} as ChangeDetectorRef, {} as ActivatedRoute, navigation, {} as TvChannelsService, router,
+      TestBed.inject(SeriesProgressService), new ElementRef(document.createElement('div')), TestBed.inject(AppSettingsStore)
+    );
     const event = new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true });
     player.handleKeyboardEvent(event);
     expect(event.defaultPrevented).toBeTrue();

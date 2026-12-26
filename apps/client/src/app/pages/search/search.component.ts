@@ -11,6 +11,7 @@ import { NotificationService } from '../../services/notification.service';
 import { ShortizleTitle, TvChannelsService } from '../../services/tv-channels.service';
 import { isTvMode } from '../../services/tv-mode';
 import { VoiceSearchService } from '../../services/voice-search.service';
+import { AppSettingsStore } from '../../state/app-settings.store';
 
 @Component({
   selector: 'app-search',
@@ -32,6 +33,7 @@ export class SearchComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly router = inject(Router);
   private readonly channelsService = inject(TvChannelsService);
   private readonly metadata = inject(MetadataService);
+  private readonly settings = inject(AppSettingsStore);
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly navigation = inject(NavigationService);
   private readonly notifications = inject(NotificationService);
@@ -40,7 +42,6 @@ export class SearchComponent implements OnInit, AfterViewInit, OnDestroy {
 
   query = '';
   searchInput = '';
-  tmdbLayout: 'grid' | 'list' = 'grid';
   shortResults: ShortizleTitle[] = [];
   tmdbResults: MetadataSearchItem[] = [];
   shortsLoading = false;
@@ -52,13 +53,15 @@ export class SearchComponent implements OnInit, AfterViewInit, OnDestroy {
   detailLoading = false;
   detailError = false;
   private detailTrigger?: HTMLElement;
-  private readonly detailCache = new Map<string, MetadataDetail>();
   private searchTimer?: number;
   private searchVersion = 0;
   private detailVersion = 0;
 
+  get tmdbLayout(): 'grid' | 'list' {
+    return this.settings.searchTmdbLayout();
+  }
+
   ngOnInit(): void {
-    this.tmdbLayout = this.readTmdbLayout();
     this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
       const query = params.get('q')?.trim() ?? '';
       if (query === this.query) return;
@@ -124,24 +127,20 @@ export class SearchComponent implements OnInit, AfterViewInit, OnDestroy {
 
   async openDetail(item: MetadataSearchItem, trigger: HTMLElement): Promise<void> {
     const version = ++this.detailVersion;
-    const cacheKey = `${item.mediaType}:${item.id}`;
-    const cached = this.detailCache.get(cacheKey);
     this.detailTrigger = trigger;
     this.selectedItem = item;
-    this.detail = cached;
+    this.detail = undefined;
     this.detailError = false;
-    this.detailLoading = !cached;
+    this.detailLoading = true;
     this.changeDetector.detectChanges();
     const dialog = this.detailDialog.nativeElement;
     if (!dialog.open) dialog.showModal();
     this.detailClose.nativeElement.focus();
-    if (cached) return;
 
     try {
       const detail = await this.metadata.getDetail(item.mediaType, item.id);
       if (version !== this.detailVersion) return;
       this.detail = detail;
-      this.detailCache.set(cacheKey, detail);
     } catch {
       if (version === this.detailVersion) this.detailError = true;
     } finally {
@@ -253,14 +252,6 @@ export class SearchComponent implements OnInit, AfterViewInit, OnDestroy {
   useFallbackPoster(event: Event): void {
     const image = event.target as HTMLImageElement;
     if (image.getAttribute('src') !== 'assets/poster.png') image.src = 'assets/poster.png';
-  }
-
-  private readTmdbLayout(): 'grid' | 'list' {
-    try {
-      return localStorage.getItem('searchTmdbLayout') === 'list' ? 'list' : 'grid';
-    } catch {
-      return 'grid';
-    }
   }
 
   private moveFocus(event: KeyboardEvent, target?: HTMLElement): void {

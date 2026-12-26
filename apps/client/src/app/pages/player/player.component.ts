@@ -8,6 +8,7 @@ import { TvChannelsService } from '../../services/tv-channels.service';
 import { Subscription } from 'rxjs';
 import { SeriesProgressService } from '../../services/series-progress.service';
 import { PlaybackTiming } from '../../services/playback-timing';
+import { AppSettingsStore } from '../../state/app-settings.store';
 
 type HlsResponseHook = (request: { uri?: string; url?: string; status?: number; aborted?: boolean },
   error: unknown, response?: { statusCode?: number; status?: number }) => void;
@@ -44,7 +45,6 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
   selectedAudioTrack = -1;
   audioError = '';
   editingSelector: string | null = null;
-  private readonly preferredAudioGroupStorageKey = 'player_preferred_audio_group_v1';
   private preferredAudioAppliedSession = '';
   private lastMouseX = -1;
   private lastMouseY = -1;
@@ -86,7 +86,8 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     private tvChannelsService: TvChannelsService,
     private router: Router,
     private progress: SeriesProgressService,
-    private host: ElementRef<HTMLElement>
+    private host: ElementRef<HTMLElement>,
+    private settings: AppSettingsStore
   ) {}
 
   ngAfterViewInit() {
@@ -204,7 +205,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       let url = await this.tvChannelsService.getVideoUrl(next.url);
       if (this.destroyed || generation !== this.generation) return;
       if (this.manualSource && this.sourceNumber) {
-        const preferredGroup = this.readPreferredAudioGroup();
+        const preferredGroup = this.settings.preferredAudioGroup();
         url = preferredGroup
           ? await this.tvChannelsService.getAlternativeSource(url, this.sourceNumber, preferredGroup)
           : await this.tvChannelsService.getAlternativeSource(url, this.sourceNumber);
@@ -808,20 +809,6 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     this.changeAudioTrack(String(this.audioTracks[next].id));
   }
 
-  private readPreferredAudioGroup(): string {
-    try {
-      return localStorage.getItem(this.preferredAudioGroupStorageKey) || '';
-    } catch {
-      return '';
-    }
-  }
-
-  private savePreferredAudioGroup(group: string): void {
-    try {
-      localStorage.setItem(this.preferredAudioGroupStorageKey, group);
-    } catch { /* Ignore storage issues so playback is unaffected. */ }
-  }
-
   private async loadAudioGroups(url: string) {
     const generation = this.generation;
     try {
@@ -832,7 +819,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       this.cdr.detectChanges();
 
       const sessionKey = url.split('?')[0];
-      const preferred = this.readPreferredAudioGroup();
+      const preferred = this.settings.preferredAudioGroup();
       if (
         preferred &&
         preferred !== options.selected &&
@@ -852,7 +839,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     if (document.activeElement instanceof HTMLElement && document.activeElement.closest('.option-arrow')) {
       document.activeElement.blur();
     }
-    if (persist) this.savePreferredAudioGroup(group);
+    if (persist) this.settings.setPreferredAudioGroup(group);
     const generation = this.generation;
     const position = this.player?.currentTime?.() || this.currentTime;
     this.sourceLoading = true;

@@ -3,6 +3,9 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { Observable, of, tap, map, switchMap, firstValueFrom, timeout } from 'rxjs';
 import { NotificationService } from './notification.service';
 import { environment } from '../../environments/environment';
+import { AppSettingsStore, TvChannelFilterMode } from '../state/app-settings.store';
+
+export type { TvChannelFilterMode } from '../state/app-settings.store';
 
 export interface Channel {
   id: string;
@@ -98,28 +101,19 @@ export interface BroadcastSchedule {
   date: string;
 }
 
-export type TvChannelFilterMode = 'all' | 'include' | 'exclude';
-
 @Injectable({
   providedIn: 'root'
 })
 export class TvChannelsService {
 
   private static baseUrl = environment.baseUrl;
-  private readonly tvChannelFilterModeStorageKey = 'tvChannelFilterMode';
-  private readonly tvChannelFilterIdsStorageKey = 'tvChannelFilterIds';
-
   private channels: Channel[] = [];
-  private tvChannelFilterMode: TvChannelFilterMode = 'all';
-  private selectedTvChannelIds = new Set<string>();
 
   constructor(
     private http: HttpClient,
-    private notificationService: NotificationService
-  ) {
-    this.tvChannelFilterMode = this.readTvChannelFilterMode();
-    this.selectedTvChannelIds = this.readSelectedTvChannelIds();
-  }
+    private notificationService: NotificationService,
+    private settings: AppSettingsStore
+  ) {}
 
   loadChannels(): Observable<Channel[]> {
     return this.loadRawChannels().pipe(
@@ -134,40 +128,33 @@ export class TvChannelsService {
   }
 
   getTvChannelFilterMode(): TvChannelFilterMode {
-    return this.tvChannelFilterMode;
+    return this.settings.tvChannelFilterMode();
   }
 
   setTvChannelFilterMode(mode: TvChannelFilterMode): void {
-    this.tvChannelFilterMode = mode;
-    try {
-      localStorage.setItem(this.tvChannelFilterModeStorageKey, mode);
-    } catch {
-      // Ignore storage write issues to avoid breaking settings UI.
-    }
+    this.settings.setTvChannelFilterMode(mode);
   }
 
   getSelectedTvChannelIds(): string[] {
-    return Array.from(this.selectedTvChannelIds);
+    return Array.from(this.settings.selectedTvChannelIds());
   }
 
   isTvChannelSelected(channel: Channel): boolean {
-    return this.selectedTvChannelIds.has(this.getTvChannelSelectionKey(channel));
+    return this.settings.selectedTvChannelIds().has(this.getTvChannelSelectionKey(channel));
   }
 
   toggleTvChannelSelection(channel: Channel): void {
-    const key = this.getTvChannelSelectionKey(channel);
-    if (this.selectedTvChannelIds.has(key)) {
-      this.selectedTvChannelIds.delete(key);
-    } else {
-      this.selectedTvChannelIds.add(key);
-    }
-
-    this.persistSelectedTvChannelIds();
+    this.settings.toggleTvChannelId(this.getTvChannelSelectionKey(channel));
   }
 
   private loadRawChannels(): Observable<Channel[]> {
     const hasChannels = this.channels.length > 0;
-    const channelsLoadTime = parseInt(localStorage.getItem('channelsLoadTime') || '0');
+    let channelsLoadTime = 0;
+    try {
+      channelsLoadTime = parseInt(localStorage.getItem('channelsLoadTime') || '0');
+    } catch {
+      // Fetch the channels when the cache timestamp is unavailable.
+    }
     const isCacheValid = channelsLoadTime > Date.now();
 
     if (hasChannels && isCacheValid) {
@@ -178,7 +165,11 @@ export class TvChannelsService {
       tap(data => {
         const loadTime = new Date();
         loadTime.setHours(loadTime.getHours() + 3);
-        localStorage.setItem('channelsLoadTime', loadTime.getTime().toString());
+        try {
+          localStorage.setItem('channelsLoadTime', loadTime.getTime().toString());
+        } catch {
+          // Channel loading can continue without a saved cache timestamp.
+        }
       }),
       switchMap((data: Channel[]) => this.getCurrentSchedule(data).pipe(
         tap(channelsWithSchedule => {
@@ -189,7 +180,8 @@ export class TvChannelsService {
   }
 
   private applyTvChannelFilter(channels: Channel[]): Channel[] {
-    if (this.tvChannelFilterMode === 'all') {
+    const mode = this.getTvChannelFilterMode();
+    if (mode === 'all') {
       return channels;
     }
 
@@ -198,52 +190,13 @@ export class TvChannelsService {
         return true;
       }
 
-      const isSelected = this.selectedTvChannelIds.has(this.getTvChannelSelectionKey(channel));
-      return this.tvChannelFilterMode === 'include' ? isSelected : !isSelected;
+      const isSelected = this.isTvChannelSelected(channel);
+      return mode === 'include' ? isSelected : !isSelected;
     });
   }
 
   private getTvChannelSelectionKey(channel: Channel): string {
     return channel.channelId || channel.id || channel.name;
-  }
-
-  private readTvChannelFilterMode(): TvChannelFilterMode {
-    try {
-      const stored = localStorage.getItem(this.tvChannelFilterModeStorageKey);
-      if (stored === 'all' || stored === 'include' || stored === 'exclude') {
-        return stored;
-      }
-    } catch {
-      // Ignore storage read issues and fall back to defaults.
-    }
-
-    return 'all';
-  }
-
-  private readSelectedTvChannelIds(): Set<string> {
-    try {
-      const stored = localStorage.getItem(this.tvChannelFilterIdsStorageKey);
-      if (!stored) {
-        return new Set<string>();
-      }
-
-      const parsed = JSON.parse(stored);
-      if (Array.isArray(parsed)) {
-        return new Set<string>(parsed.filter((item): item is string => typeof item === 'string'));
-      }
-    } catch {
-      // Ignore storage read issues and fall back to defaults.
-    }
-
-    return new Set<string>();
-  }
-
-  private persistSelectedTvChannelIds(): void {
-    try {
-      localStorage.setItem(this.tvChannelFilterIdsStorageKey, JSON.stringify(Array.from(this.selectedTvChannelIds)));
-    } catch {
-      // Ignore storage write issues to avoid breaking settings UI.
-    }
   }
 
   getCurrentSchedule(_channel: Channel[]): Observable<Channel[]> {

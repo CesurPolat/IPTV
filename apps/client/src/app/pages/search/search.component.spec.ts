@@ -1,4 +1,6 @@
 import { Component } from '@angular/core';
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { Router, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -10,7 +12,7 @@ import { SearchComponent } from './search.component';
 class DestinationComponent {}
 
 describe('SearchComponent', () => {
-  let metadata: jasmine.SpyObj<MetadataService>;
+  let metadataSearch: jasmine.Spy<MetadataService['search']>;
   let channels: jasmine.SpyObj<TvChannelsService>;
   let harness: RouterTestingHarness;
   let router: Router;
@@ -33,23 +35,23 @@ describe('SearchComponent', () => {
 
   beforeEach(async () => {
     localStorage.removeItem('searchTmdbLayout');
-    metadata = jasmine.createSpyObj('MetadataService', ['search', 'getDetail']);
-    metadata.search.and.resolveTo({ query: item.title, configured: true, items: [item] });
-    metadata.getDetail.and.resolveTo(detail);
     channels = jasmine.createSpyObj('TvChannelsService', ['searchShortizle', 'searchContent', 'findProviderMatches']);
     channels.searchShortizle.and.resolveTo(shortResponse);
     TestBed.configureTestingModule({
       providers: [
+        provideHttpClient(),
+        provideHttpClientTesting(),
         provideRouter([
           { path: 'search', component: SearchComponent },
           { path: 'series', component: DestinationComponent },
           { path: 'player', component: DestinationComponent },
           { path: 'home', component: DestinationComponent }
         ]),
-        { provide: MetadataService, useValue: metadata },
         { provide: TvChannelsService, useValue: channels }
       ]
     });
+    metadataSearch = spyOn(TestBed.inject(MetadataService), 'search')
+      .and.resolveTo({ query: item.title, configured: true, items: [item] });
     router = TestBed.inject(Router);
     harness = await RouterTestingHarness.create();
   });
@@ -86,11 +88,16 @@ describe('SearchComponent', () => {
     expect(router.parseUrl(shortLink.getAttribute('href')!).queryParams['url']).toBe(shortItem.url);
   });
 
-  it('opens TMDB detail without calling providers, caches revisits, and restores focus on Escape', async () => {
-    await harness.navigateByUrl('/search?q=G%C3%B6lge', SearchComponent);
+  it('reopens cached TMDB detail after navigation and restores focus on Escape', async () => {
+    const searchUrl = '/search?q=G%C3%B6lge';
+    const http = TestBed.inject(HttpTestingController);
+    await harness.navigateByUrl(searchUrl, SearchComponent);
     await render();
     const opener = cards()[1];
     opener.click();
+    http.expectOne(request => request.url.endsWith('/Metadata/Detail')
+      && request.params.get('mediaType') === item.mediaType
+      && request.params.get('id') === String(item.id)).flush(detail);
     await render();
 
     expect(dialog().open).toBeTrue();
@@ -104,14 +111,20 @@ describe('SearchComponent', () => {
     expect(dialog().open).toBeFalse();
     expect(document.activeElement).toBe(opener);
 
-    opener.click();
+    await harness.navigateByUrl('/home', DestinationComponent);
+    await harness.navigateByUrl(searchUrl, SearchComponent);
     await render();
+    cards()[1].click();
+    await render();
+
     expect(dialog().open).toBeTrue();
-    expect(metadata.getDetail).toHaveBeenCalledTimes(1);
+    expect(dialog().textContent).toContain('45 dk');
+    http.expectNone(request => request.url.endsWith('/Metadata/Detail'));
+    http.verify();
   });
 
   it('keeps Short results visible even when TMDB is unconfigured', async () => {
-    metadata.search.and.resolveTo({ query: item.title, configured: false, items: [] });
+    metadataSearch.and.resolveTo({ query: item.title, configured: false, items: [] });
     await harness.navigateByUrl('/search?q=G%C3%B6lge', SearchComponent);
     await render();
 

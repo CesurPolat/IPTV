@@ -7,6 +7,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { ArchillectTvComponent } from '../../components/archillect-tv/archillect-tv.component';
 import { environment } from '../../../environments/environment';
 import { PlaybackTiming } from '../../services/playback-timing';
+import { AppSettingsStore } from '../../state/app-settings.store';
 
 interface Quality {
   id: string;
@@ -34,7 +35,6 @@ export class TvComponent implements OnInit, OnDestroy {
   private readonly seekMaxRatePerSecond = 5400;
   private readonly seekCommitDelayMs = 350;
   private readonly liveEdgeThresholdSeconds = 3;
-  private readonly onlyLiveStorageKey = 'onlyLiveEnabled';
 
   title = 'IPTV';
   player: any;
@@ -47,9 +47,6 @@ export class TvComponent implements OnInit, OnDestroy {
   currentQuality: string = 'auto';
   selectedQualityIndex: number = 0;
   isAdPlaying: boolean = false;
-  isArchillectTvEnabled: boolean = true;
-  isChannelAutoSwitchEnabled: boolean = false;
-  isOnlyLiveEnabled: boolean = true;
   showChannelInfo: boolean = false;
   showPlayerControls: boolean = true;
   isQualityPanelActive: boolean = false;
@@ -79,16 +76,24 @@ export class TvComponent implements OnInit, OnDestroy {
   constructor(
     private tvChannelsService: TvChannelsService,
     private activatedRoute: ActivatedRoute,
-    private router: Router
+    private router: Router,
+    private settings: AppSettingsStore
   ) { }
 
+  get isOnlyLiveEnabled(): boolean {
+    return this.settings.onlyLive();
+  }
+
+  get isArchillectTvEnabled(): boolean {
+    return this.settings.archillectTv();
+  }
+
+  get isChannelAutoSwitchEnabled(): boolean {
+    return this.settings.channelAutoSwitch();
+  }
+
   ngOnInit() {
-    this.isOnlyLiveEnabled = this.readOnlyLiveSetting();
-    this.isArchillectTvEnabled = this.readArchillectSetting();
-    this.isChannelAutoSwitchEnabled = this.readChannelAutoSwitchSetting();
-
     this.fetchChannels();
-
   }
 
   goHome(): void {
@@ -114,42 +119,6 @@ export class TvComponent implements OnInit, OnDestroy {
     this.changeChannel(index);
     this.isMenuOpen = false;
     this.showControlsTemporarily();
-  }
-
-  private readOnlyLiveSetting(): boolean {
-    try {
-      const stored = localStorage.getItem(this.onlyLiveStorageKey);
-      if (stored === null) {
-        return true;
-      }
-      return stored === 'true';
-    } catch {
-      return true;
-    }
-  }
-
-  private readArchillectSetting(): boolean {
-    try {
-      const stored = localStorage.getItem('archillectTvEnabled');
-      if (stored === null) {
-        return true;
-      }
-      return stored === 'true';
-    } catch {
-      return true;
-    }
-  }
-
-  private readChannelAutoSwitchSetting(): boolean {
-    try {
-      const stored = localStorage.getItem('channelAutoSwitchEnabled');
-      if (stored === null) {
-        return false;
-      }
-      return stored === 'true';
-    } catch {
-      return false;
-    }
   }
 
   fetchChannels() {

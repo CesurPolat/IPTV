@@ -39,12 +39,28 @@ export interface MetadataDetail extends MetadataSearchItem {
 export class MetadataService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = `${environment.baseUrl}/Metadata`;
+  private readonly detailCache = new Map<string, MetadataDetail>();
+  private readonly pendingDetails = new Map<string, Promise<MetadataDetail>>();
 
   search(query: string): Promise<MetadataSearchResponse> {
     return firstValueFrom(this.http.get<MetadataSearchResponse>(`${this.baseUrl}/Search`, { params: { q: query } }));
   }
 
   getDetail(mediaType: MetadataMediaType, id: number): Promise<MetadataDetail> {
-    return firstValueFrom(this.http.get<MetadataDetail>(`${this.baseUrl}/Detail`, { params: { mediaType, id } }));
+    const key = `${mediaType}:${id}`;
+    const cached = this.detailCache.get(key);
+    if (cached) return Promise.resolve(cached);
+
+    const pending = this.pendingDetails.get(key);
+    if (pending) return pending;
+
+    const request = firstValueFrom(this.http.get<MetadataDetail>(`${this.baseUrl}/Detail`, { params: { mediaType, id } }))
+      .then(detail => {
+        this.detailCache.set(key, detail);
+        return detail;
+      })
+      .finally(() => this.pendingDetails.delete(key));
+    this.pendingDetails.set(key, request);
+    return request;
   }
 }

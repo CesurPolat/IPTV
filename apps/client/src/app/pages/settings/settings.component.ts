@@ -8,8 +8,9 @@ import { environment } from '../../../environments/environment';
 import { AppUpdateService } from '../../services/app-update.service';
 import { NotificationService } from '../../services/notification.service';
 import { ApkDownloadService } from '../../services/apk-download.service';
-import { Channel, TvChannelFilterMode, TvChannelsService } from '../../services/tv-channels.service';
+import { Channel, TvChannelsService } from '../../services/tv-channels.service';
 import { isTvMode } from '../../services/tv-mode';
+import { AppSettingsStore, TvChannelFilterMode } from '../../state/app-settings.store';
 
 @Component({
     selector: 'app-settings',
@@ -20,19 +21,10 @@ import { isTvMode } from '../../services/tv-mode';
     styleUrl: './settings.component.scss'
 })
 export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
-    private readonly archillectStorageKey = 'archillectTvEnabled';
-    private readonly autoSwitchStorageKey = 'channelAutoSwitchEnabled';
-    private readonly onlyLiveStorageKey = 'onlyLiveEnabled';
-    private readonly searchTmdbLayoutStorageKey = 'searchTmdbLayout';
     private readonly baseSettingCount = 7;
 
     readonly appVersion = environment.version;
     tvMode = false;
-    isArchillectTvEnabled = true;
-    isChannelAutoSwitchEnabled = false;
-    isOnlyLiveEnabled = true;
-    searchTmdbLayout: 'grid' | 'list' = 'grid';
-    tvChannelFilterMode: TvChannelFilterMode = 'all';
     availableTvChannels: Channel[] = [];
     isChannelFilterExpanded = false;
     selectedSettingIndex = 0;
@@ -48,18 +40,33 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
         private appUpdateService: AppUpdateService,
         private notificationService: NotificationService,
         private apkDownloadService: ApkDownloadService,
-        private tvChannelsService: TvChannelsService
+        private tvChannelsService: TvChannelsService,
+        private settings: AppSettingsStore
     ) { }
+
+    get isOnlyLiveEnabled(): boolean {
+        return this.settings.onlyLive();
+    }
+
+    get isArchillectTvEnabled(): boolean {
+        return this.settings.archillectTv();
+    }
+
+    get isChannelAutoSwitchEnabled(): boolean {
+        return this.settings.channelAutoSwitch();
+    }
+
+    get searchTmdbLayout(): 'grid' | 'list' {
+        return this.settings.searchTmdbLayout();
+    }
+
+    get tvChannelFilterMode(): TvChannelFilterMode {
+        return this.settings.tvChannelFilterMode();
+    }
 
     ngOnInit(): void {
         this.tvMode = isTvMode();
-        this.isOnlyLiveEnabled = this.readOnlyLiveSetting();
-        this.isArchillectTvEnabled = this.readArchillectSetting();
-        this.isChannelAutoSwitchEnabled = this.readAutoSwitchSetting();
-        this.searchTmdbLayout = this.readSearchTmdbLayoutSetting();
-        this.tvChannelFilterMode = this.tvChannelsService.getTvChannelFilterMode();
         this.isAndroidPlatform = this.apkDownloadService.isAndroidSupported();
-        this.applyOnlyLiveDependencies();
         this.loadAvailableTvChannels();
 
         const state = this.appUpdateService.state;
@@ -93,52 +100,37 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
 
     onOnlyLiveToggle(event: Event): void {
         const target = event.target as HTMLInputElement;
-        this.isOnlyLiveEnabled = target.checked;
-        this.persistOnlyLiveSetting(this.isOnlyLiveEnabled);
-        this.applyOnlyLiveDependencies();
+        this.settings.setOnlyLive(target.checked);
     }
 
     toggleOnlyLiveSetting(): void {
         this.selectedSettingIndex = 0;
-        this.isOnlyLiveEnabled = !this.isOnlyLiveEnabled;
-        this.persistOnlyLiveSetting(this.isOnlyLiveEnabled);
-        this.applyOnlyLiveDependencies();
+        this.settings.setOnlyLive(!this.isOnlyLiveEnabled);
     }
 
     onArchillectToggle(event: Event): void {
-        if (!this.isOnlyLiveEnabled) {
-            return;
-        }
         const target = event.target as HTMLInputElement;
-        this.isArchillectTvEnabled = target.checked;
-        this.persistArchillectSetting(this.isArchillectTvEnabled);
+        this.settings.setArchillectTv(target.checked);
     }
 
     toggleArchillectSetting(): void {
         this.selectedSettingIndex = 1;
-        if (!this.isOnlyLiveEnabled) {
-            return;
-        }
-        this.isArchillectTvEnabled = !this.isArchillectTvEnabled;
-        this.persistArchillectSetting(this.isArchillectTvEnabled);
+        this.settings.setArchillectTv(!this.isArchillectTvEnabled);
     }
 
     onAutoSwitchToggle(event: Event): void {
         const target = event.target as HTMLInputElement;
-        this.isChannelAutoSwitchEnabled = target.checked;
-        this.persistAutoSwitchSetting(this.isChannelAutoSwitchEnabled);
+        this.settings.setChannelAutoSwitch(target.checked);
     }
 
     toggleAutoSwitchSetting(): void {
         this.selectedSettingIndex = 2;
-        this.isChannelAutoSwitchEnabled = !this.isChannelAutoSwitchEnabled;
-        this.persistAutoSwitchSetting(this.isChannelAutoSwitchEnabled);
+        this.settings.setChannelAutoSwitch(!this.isChannelAutoSwitchEnabled);
     }
 
     toggleSearchTmdbLayout(): void {
         this.selectedSettingIndex = 5;
-        this.searchTmdbLayout = this.searchTmdbLayout === 'list' ? 'grid' : 'list';
-        this.persistSearchTmdbLayoutSetting(this.searchTmdbLayout);
+        this.settings.setSearchTmdbLayout(this.searchTmdbLayout === 'list' ? 'grid' : 'list');
     }
 
     toggleChannelFilterExpanded(): void {
@@ -153,8 +145,7 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
 
     setTvChannelFilterMode(mode: TvChannelFilterMode): void {
         this.selectedSettingIndex = this.modeSelectionIndex;
-        this.tvChannelFilterMode = mode;
-        this.tvChannelsService.setTvChannelFilterMode(mode);
+        this.settings.setTvChannelFilterMode(mode);
         this.scheduleScrollToSelected();
     }
 
@@ -340,81 +331,5 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
             behavior: 'smooth',
             block: 'nearest'
         });
-    }
-
-    private readOnlyLiveSetting(): boolean {
-        try {
-            const stored = localStorage.getItem(this.onlyLiveStorageKey);
-            return stored === null ? true : stored === 'true';
-        } catch {
-            return true;
-        }
-    }
-
-    private persistOnlyLiveSetting(enabled: boolean): void {
-        try {
-            localStorage.setItem(this.onlyLiveStorageKey, String(enabled));
-        } catch {
-            // Ignore storage write issues to avoid breaking settings UI.
-        }
-    }
-
-    private applyOnlyLiveDependencies(): void {
-        if (this.isOnlyLiveEnabled) {
-            return;
-        }
-
-        this.isArchillectTvEnabled = false;
-        this.persistArchillectSetting(false);
-    }
-
-    private readArchillectSetting(): boolean {
-        try {
-            const stored = localStorage.getItem(this.archillectStorageKey);
-            return stored === null ? true : stored === 'true';
-        } catch {
-            return true;
-        }
-    }
-
-    private persistArchillectSetting(enabled: boolean): void {
-        try {
-            localStorage.setItem(this.archillectStorageKey, String(enabled));
-        } catch {
-            // Ignore storage write issues to avoid breaking settings UI.
-        }
-    }
-
-    private readAutoSwitchSetting(): boolean {
-        try {
-            const stored = localStorage.getItem(this.autoSwitchStorageKey);
-            return stored === null ? false : stored === 'true';
-        } catch {
-            return false;
-        }
-    }
-
-    private persistAutoSwitchSetting(enabled: boolean): void {
-        try {
-            localStorage.setItem(this.autoSwitchStorageKey, String(enabled));
-        } catch {
-            // Ignore storage write issues to avoid breaking settings UI.
-        }
-    }
-
-    private readSearchTmdbLayoutSetting(): 'grid' | 'list' {
-        try {
-            return localStorage.getItem(this.searchTmdbLayoutStorageKey) === 'list' ? 'list' : 'grid';
-        } catch {
-            return 'grid';
-        }
-    }
-
-    private persistSearchTmdbLayoutSetting(layout: 'grid' | 'list'): void {
-        try {
-            localStorage.setItem(this.searchTmdbLayoutStorageKey, layout);
-        } catch {
-            // Ignore storage write issues to avoid breaking settings UI.
-        }
     }
 }
