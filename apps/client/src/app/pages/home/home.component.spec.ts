@@ -10,6 +10,7 @@ describe('HomeComponent', () => {
   let router: Router;
   let navigate: jasmine.Spy;
   let list: jasmine.Spy;
+  let remove: jasmine.Spy;
   let getShortizleCollections: jasmine.Spy<TvChannelsService['getShortizleCollections']>;
 
   const channel: Channel = {
@@ -18,13 +19,14 @@ describe('HomeComponent', () => {
 
   beforeEach(() => {
     list = jasmine.createSpy('list').and.returnValue([]);
+    remove = jasmine.createSpy('remove');
     getShortizleCollections = jasmine.createSpy('getShortizleCollections').and.resolveTo({ heading: '', collections: [] });
     TestBed.configureTestingModule({
       imports: [HomeComponent],
       providers: [
         provideRouter([]),
         { provide: TvChannelsService, useValue: { loadChannels: () => of([channel]), getShortizleCollections } },
-        { provide: SeriesProgressService, useValue: { list } }
+        { provide: SeriesProgressService, useValue: { list, remove } }
       ]
     });
     router = TestBed.inject(Router);
@@ -132,6 +134,37 @@ describe('HomeComponent', () => {
     expectFocus('tv');
   });
 
+  it('shows every saved series in a horizontal shelf and keeps all remaining records after removal', () => {
+    const items: SeriesProgress[] = Array.from({ length: 9 }, (_, index) => ({
+      series: '/series-' + index, name: 'Dizi ' + index, image: '',
+      season: 1, episode: 2, position: 30, updatedAt: 9 - index
+    }));
+    list.and.returnValue(items);
+    render();
+
+    const shelf: HTMLElement = fixture.nativeElement.querySelector('.progress-shelf');
+    shelf.style.width = '320px';
+    const cards = Array.from(shelf.querySelectorAll<HTMLElement>('.progress-card'));
+    expect(cards.map(card => card.querySelector('strong')?.textContent)).toEqual(items.map(item => item.name));
+    expect(shelf.scrollWidth).toBeGreaterThan(shelf.clientWidth);
+
+    const scroll = spyOn(shelf, 'scrollBy');
+    shelf.parentElement!.querySelector<HTMLButtonElement>('.shelf-arrow.next')!.click();
+    expect((scroll.calls.mostRecent().args[0] as ScrollToOptions).left).toBeGreaterThan(0);
+    shelf.parentElement!.querySelector<HTMLButtonElement>('.shelf-arrow.prev')!.click();
+    expect((scroll.calls.mostRecent().args[0] as ScrollToOptions).left).toBeLessThan(0);
+
+    cards[0].focus({ preventScroll: true });
+    for (let index = 1; index < cards.length; index++) press('ArrowRight');
+    expect(document.activeElement).toBe(cards[8]);
+
+    list.and.returnValue(items.slice(1));
+    fixture.componentInstance.removeContinueWatching(items[0]);
+    fixture.detectChanges();
+    expect(remove).toHaveBeenCalledOnceWith(items[0].series);
+    expect(shelf.querySelectorAll('.progress-card').length).toBe(8);
+  });
+
   it('loads collection shelves below quick channels and opens a title with the D-pad', async () => {
     const title: ShortizleTitle = {
       id: '1', slug: 'ornek', name: 'Örnek Dizi', url: 'https://shortizle.com/icerik/ornek',
@@ -157,7 +190,15 @@ describe('HomeComponent', () => {
     const shelves = Array.from(view.querySelectorAll<HTMLElement>('.collection-shelf'));
     expect(shelves.map(shelf => shelf.closest('section')?.querySelector('h2')?.textContent?.trim())).toEqual(['Popüler', 'Yeni Diziler']);
     const firstCards = shelves[0].querySelectorAll('.collection-card');
-    const secondCards = shelves[1].querySelectorAll('.collection-card');
+    const secondCards = shelves[1].querySelectorAll<HTMLElement>('.collection-card');
+    const topScroll = spyOn(shelves[0], 'scrollBy');
+    const bottomScroll = spyOn(shelves[1], 'scrollBy');
+    shelves[1].parentElement!.querySelector<HTMLButtonElement>('.shelf-arrow.next')!.click();
+    expect(bottomScroll.calls.count()).toBe(1);
+    expect((bottomScroll.calls.mostRecent().args[0] as ScrollToOptions).left).toBeGreaterThan(0);
+    expect(topScroll).not.toHaveBeenCalled();
+    bottomScroll.calls.reset();
+
     expect(firstCards[0].textContent).toContain('12 bölüm · 18+');
     expect(firstCards[0].textContent).toContain('Dublaj');
     expect(firstCards[0].textContent).toContain('Altyazı');
@@ -168,14 +209,31 @@ describe('HomeComponent', () => {
     press('ArrowRight');
     expect(document.activeElement).toBe(firstCards[1]);
     press('ArrowDown');
+    expect(document.activeElement).toBe(secondCards[0]);
+    expect(topScroll).not.toHaveBeenCalled();
+    expect(bottomScroll).not.toHaveBeenCalled();
+    press('ArrowRight');
     expect(document.activeElement).toBe(secondCards[1]);
     press('ArrowUp');
     expect(document.activeElement).toBe(firstCards[1]);
+    press('ArrowLeft');
+    expect(document.activeElement).toBe(firstCards[0]);
     press('ArrowDown');
+    expect(document.activeElement).toBe(secondCards[1]);
     press('Enter');
     const url = navigate.calls.mostRecent().args[0] as UrlTree;
     expect(url.root.children['primary'].segments.map(segment => segment.path)).toEqual(['series']);
     expect(url.queryParams).toEqual({ url: nextTitle.url });
+
+    topScroll.calls.reset();
+    bottomScroll.calls.reset();
+    shelves[1].style.width = '180px';
+    secondCards[0].focus({ preventScroll: true });
+    press('ArrowRight');
+    expect(bottomScroll.calls.count()).toBe(1);
+    const options = bottomScroll.calls.mostRecent().args[0] as ScrollToOptions;
+    expect(options.left).toBeGreaterThan(0);
+    expect(topScroll).not.toHaveBeenCalled();
   });
 
   it('opens Search with the slash shortcut', () => {

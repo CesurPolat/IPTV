@@ -40,6 +40,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
   private readonly progressService = inject(SeriesProgressService);
   private readonly notifications = inject(NotificationService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly lastShelfCard = new WeakMap<HTMLElement, HTMLElement>();
   readonly voiceSearch = inject(VoiceSearchService);
   readonly appVersion = environment.version;
 
@@ -63,7 +64,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
 
   ngOnInit(): void {
     this.updateTvMode();
-    this.continueWatching = this.progressService.list().slice(0, 6);
+    this.continueWatching = this.progressService.list();
     void this.loadCollections();
     this.channelsService.loadChannels().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: channels => {
@@ -156,9 +157,21 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
     const homeId = next.dataset['home'];
     if (homeId === 'search' || homeId === 'voice' || homeId === 'tv' || homeId === 'series') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const shelf = next.closest<HTMLElement>('.shelf');
+      if (shelf) this.revealShelfCard(shelf, next);
+      else this.centerVertically(next);
     } else {
-      next.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+      this.centerVertically(next);
     }
+  }
+
+  @HostListener('focusin', ['$event'])
+  rememberShelfCard(event: FocusEvent): void {
+    const card = event.target;
+    if (!(card instanceof HTMLElement) || !card.hasAttribute('data-shelf')) return;
+    const shelf = card.closest<HTMLElement>('.shelf');
+    if (shelf) this.lastShelfCard.set(shelf, card);
   }
 
   @HostListener('window:blur')
@@ -254,7 +267,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
   removeContinueWatching(item: SeriesProgress): void {
     this.activeContinueMenu = null;
     this.progressService.remove(item.series);
-    this.continueWatching = this.progressService.list().slice(0, 6);
+    this.continueWatching = this.progressService.list();
   }
 
   scrollShelf(container: HTMLElement, direction: -1 | 1): void {
@@ -286,6 +299,36 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
     return this.host.nativeElement.querySelector<HTMLElement>(`[data-home="${id}"]`);
   }
 
+  private centerVertically(control: HTMLElement): void {
+    const bounds = control.getBoundingClientRect();
+    window.scrollBy({ top: bounds.top + (bounds.height - window.innerHeight) / 2, behavior: 'smooth' });
+  }
+
+  private revealShelfCard(shelf: HTMLElement, card: HTMLElement): void {
+    const bounds = card.getBoundingClientRect();
+    const left = shelf.getBoundingClientRect().left + shelf.clientLeft;
+    const right = left + shelf.clientWidth;
+    if (bounds.left >= left + 8 && bounds.right <= right - 8) return;
+    shelf.scrollBy({ left: (bounds.left + bounds.right - left - right) / 2, behavior: 'smooth' });
+  }
+
+  private entryCard(cards: HTMLElement[]): HTMLElement {
+    const shelf = cards[0].closest<HTMLElement>('.shelf');
+    if (!shelf) return cards[0];
+    const remembered = this.lastShelfCard.get(shelf);
+    const left = shelf.getBoundingClientRect().left + shelf.clientLeft;
+    const right = left + shelf.clientWidth;
+    const isVisible = (card: HTMLElement) => {
+      const bounds = card.getBoundingClientRect();
+      return bounds.left >= left - 1 && bounds.right <= right + 1;
+    };
+    if (remembered && cards.includes(remembered) && isVisible(remembered)) return remembered;
+    return cards.find(isVisible) ?? cards.find(card => {
+      const bounds = card.getBoundingClientRect();
+      return bounds.left < right && bounds.right > left;
+    }) ?? cards[0];
+  }
+
   private nextControl(current: HTMLElement | undefined, key: ArrowKey): HTMLElement | null | undefined {
     if (!current) return this.homeControl(key === 'ArrowUp' ? 'search' : 'tv');
 
@@ -307,9 +350,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
 
     if (id) {
       const shelf = shelves[0];
-      if (!shelf) return;
-      const position = id === 'tv' ? 0 : id === 'radio' ? .7 : 1;
-      return shelf[Math.round(position * (shelf.length - 1))];
+      return shelf ? this.entryCard(shelf) : undefined;
     }
 
     const shelf = shelfGroups.get(current.dataset['shelf'] ?? '');
@@ -318,9 +359,9 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
     if (key === 'ArrowLeft') return shelf[index - 1];
     if (key === 'ArrowRight') return shelf[index + 1];
 
-    const position = index / Math.max(shelf.length - 1, 1);
     const nextShelf = shelves[shelves.indexOf(shelf) + (key === 'ArrowDown' ? 1 : -1)];
-    if (nextShelf) return nextShelf[Math.round(position * (nextShelf.length - 1))];
+    if (nextShelf) return this.entryCard(nextShelf);
+    const position = index / Math.max(shelf.length - 1, 1);
     if (key === 'ArrowUp') return this.homeControl(position < .55 ? 'tv' : position < .8 ? 'radio' : 'settings');
     return;
   }

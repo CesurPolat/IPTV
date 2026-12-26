@@ -58,20 +58,24 @@
   @if (continueWatching.length > 0) {
     <section aria-labelledby="continue-heading">
       <h2 id="continue-heading">İzlemeye Devam Et</h2>
-      <div class="shelf progress-shelf">
-        @for (item of continueWatching; track item.series) {
-          <a class="progress-card" tabindex="0" role="button" data-shelf="progress"
-            (click)="onContinueClick(item, $event)"
-            (pointerdown)="startContinueLongPress(item)"
-            (pointerup)="cancelContinueLongPress()"
-            (pointerleave)="cancelContinueLongPress()"
-            (pointercancel)="cancelContinueLongPress()"
-            (contextmenu)="openContinueMenu(item, $event)">
-            <img [src]="item.image || 'assets/poster.png'" alt="" loading="lazy" (error)="useFallbackPoster($event)">
-            <strong>{{ item.name }}</strong>
-            <span class="pill">S{{ item.season }} · B{{ item.episode }}</span>
-          </a>
-        }
+      <div class="shelf-wrap">
+        <button type="button" class="shelf-arrow prev" tabindex="-1" aria-label="Sola kaydır" (click)="scrollShelf(progressShelf, -1)">‹</button>
+        <div #progressShelf class="shelf scroll-shelf progress-shelf">
+          @for (item of continueWatching; track item.series) {
+            <a class="progress-card" tabindex="0" role="button" data-shelf="progress"
+              (click)="onContinueClick(item, $event)"
+              (pointerdown)="startContinueLongPress(item)"
+              (pointerup)="cancelContinueLongPress()"
+              (pointerleave)="cancelContinueLongPress()"
+              (pointercancel)="cancelContinueLongPress()"
+              (contextmenu)="openContinueMenu(item, $event)">
+              <img [src]="item.image || 'assets/poster.png'" alt="" loading="lazy" (error)="useFallbackPoster($event)">
+              <strong>{{ item.name }}</strong>
+              <span class="pill">S{{ item.season }} · B{{ item.episode }}</span>
+            </a>
+          }
+        </div>
+        <button type="button" class="shelf-arrow next" tabindex="-1" aria-label="Sağa kaydır" (click)="scrollShelf(progressShelf, 1)">›</button>
       </div>
     </section>
   }
@@ -98,7 +102,7 @@
       <h2 [id]="'collection-heading-' + cIdx">{{ collection.title }}</h2>
       <div class="shelf-wrap">
         <button type="button" class="shelf-arrow prev" tabindex="-1" aria-label="Sola kaydır" (click)="scrollShelf(collectionShelf, -1)">‹</button>
-        <div #collectionShelf class="shelf collection-shelf">
+        <div #collectionShelf class="shelf scroll-shelf collection-shelf">
         @for (title of collection.items; track title.url) {
           <a class="collection-card" routerLink="/series" [queryParams]="{ url: title.url }"
             [attr.data-shelf]="'collection-' + cIdx">
