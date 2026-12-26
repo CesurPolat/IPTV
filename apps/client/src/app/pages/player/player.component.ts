@@ -125,6 +125,9 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
         // Parametre yoksa varsayılan video veya hata yönetimi
         this.initializePlayer("https://www.w3schools.com/html/mov_bbb.mp4");
       }
+      if (this.editingSelector) {
+        setTimeout(() => this.focusControl(this.editingSelector!));
+      }
     });
     this.resetControlsTimer();
   }
@@ -436,7 +439,10 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     }
 
     const target = event.target instanceof HTMLElement ? event.target : null;
-    const selector = target?.closest<HTMLElement>('.option-selector');
+    const selector = target?.closest<HTMLElement>('.option-selector')
+      || (this.editingSelector
+        ? this.host.nativeElement.querySelector<HTMLElement>(`[data-player-control="${this.editingSelector}"]`)
+        : null);
     if (selector) {
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', ' '].includes(event.key)) {
         if ((event.key === 'Enter' || event.key === ' ') && target?.closest('button')) return;
