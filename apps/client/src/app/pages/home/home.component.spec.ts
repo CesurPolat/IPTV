@@ -155,7 +155,7 @@ describe('HomeComponent', () => {
     fixture.detectChanges();
 
     const shelves = Array.from(view.querySelectorAll<HTMLElement>('.collection-shelf'));
-    expect(shelves.map(shelf => shelf.previousElementSibling?.textContent?.trim())).toEqual(['Popüler', 'Yeni Diziler']);
+    expect(shelves.map(shelf => shelf.closest('section')?.querySelector('h2')?.textContent?.trim())).toEqual(['Popüler', 'Yeni Diziler']);
     const firstCards = shelves[0].querySelectorAll('.collection-card');
     const secondCards = shelves[1].querySelectorAll('.collection-card');
     expect(firstCards[0].textContent).toContain('12 bölüm · 18+');

@@ -92,6 +92,22 @@ section h2 { margin-bottom: .65rem; }
 .channel-chip { display: flex; align-items: center; gap: .4rem; min-height: 3rem; padding: .5rem; }
 .channel-chip img, .channel-chip ng-icon { flex: none; width: 1.4rem; height: 1.4rem; object-fit: contain; }
 
+.shelf-wrap { position: relative; }
+.shelf-arrow { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .hub:not(.tv-mode) .shelf-arrow {
+    position: absolute; top: 50%; transform: translateY(-50%); z-index: 4;
+    display: grid; place-items: center; width: 40px; height: 60px; border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.2); background: rgba(11, 12, 16, 0.86);
+    backdrop-filter: blur(8px); color: #fff; font-size: 1.7rem; line-height: 1; cursor: pointer;
+    opacity: 0; transition: opacity 0.16s ease, background 0.16s ease, border-color 0.16s ease;
+  }
+  .hub:not(.tv-mode) .shelf-arrow.prev { left: 6px; }
+  .hub:not(.tv-mode) .shelf-arrow.next { right: 6px; }
+  .hub:not(.tv-mode) .shelf-wrap:hover .shelf-arrow { opacity: 1; }
+  .hub:not(.tv-mode) .shelf-arrow:hover { background: var(--primary-color); border-color: var(--primary-color); }
+}
+
 .collection-shelf {
   grid-auto-flow: column;
   grid-auto-columns: clamp(8.5rem, 15vw, 13rem);
@@ -99,7 +115,9 @@ section h2 { margin-bottom: .65rem; }
   padding: .5rem;
   scroll-padding-inline: .5rem;
   scroll-snap-type: x proximity;
+  scrollbar-width: none;
 }
+.collection-shelf::-webkit-scrollbar { display: none; }
 .collection-card {
   display: grid;
   align-content: start;

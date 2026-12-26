@@ -251,6 +251,11 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
     this.continueWatching = this.progressService.list().slice(0, 6);
   }
 
+  scrollShelf(container: HTMLElement, direction: -1 | 1): void {
+    const amount = Math.max(240, Math.round(container.clientWidth * 0.8));
+    container.scrollBy({ left: amount * direction, behavior: 'smooth' });
+  }
+
   useFallbackPoster(event: Event): void {
     const image = event.target as HTMLImageElement;
     if (image.getAttribute('src') !== 'assets/poster.png') image.src = 'assets/poster.png';
