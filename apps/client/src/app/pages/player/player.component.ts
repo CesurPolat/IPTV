@@ -495,16 +495,24 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
+    if (event.key === ' ' && !target?.closest('button, select')) {
+      event.preventDefault();
+      this.resetControlsTimer();
+      if (!event.repeat) this.togglePlay();
+      return;
+    }
+
     if (target?.closest('button, input, select')) return;
 
     this.resetControlsTimer();
 
-    if (['ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key)) {
+    if (['ArrowLeft', 'ArrowRight', 'Enter', ' '].includes(event.key)) {
       event.preventDefault();
     }
 
     switch (event.key) {
       case 'Enter':
+      case ' ':
         this.togglePlay();
         break;
       case 'ArrowRight':
