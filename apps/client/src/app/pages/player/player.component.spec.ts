@@ -87,7 +87,7 @@ describe('Automatic next episode', () => {
     expect(service.getAlternativeSource).toHaveBeenCalledWith(native, 2);
   });
 
-  it('focuses source controls with Up, switches using either horizontal arrow and returns with Down', fakeAsync(() => {
+  it('focuses source controls with Up, requires Enter to edit before horizontal arrows change source, and returns with Down', fakeAsync(() => {
     const { player } = sourcePlayer();
     fixture.detectChanges();
     const control = fixture.nativeElement.querySelector('.source-number') as HTMLElement;
@@ -99,6 +99,8 @@ describe('Automatic next episode', () => {
     player.currentTime(42);
     expect(key(document.body, 'ArrowUp').defaultPrevented).toBeTrue();
     expect(document.activeElement).toBe(control);
+    expect(key(control, 'Enter').defaultPrevented).toBeTrue();
+    expect(component.editingSelector).toBe('source');
     expect(key(control, 'ArrowRight').defaultPrevented).toBeTrue();
     flushMicrotasks();
     expect(component.sourceNumber).toBe(2);
@@ -110,6 +112,7 @@ describe('Automatic next episode', () => {
     key(control, 'ArrowRight', true);
     expect(service.getAlternativeSource).toHaveBeenCalledTimes(2);
     expect(key(control, 'ArrowDown').defaultPrevented).toBeTrue();
+    expect(component.editingSelector).toBeNull();
     expect(document.activeElement).not.toBe(control);
     key(document.body, 'ArrowRight');
     expect(player.currentTime()).toBe(10);
@@ -117,12 +120,13 @@ describe('Automatic next episode', () => {
     fixture.destroy();
   }));
 
-  it('navigates the TV controls and changes audio options using only arrows', fakeAsync(() => {
+  it('navigates horizontally across selectors without changing values until Enter activates edit mode', fakeAsync(() => {
     sourcePlayer(); flushMicrotasks();
     component.duration = 120;
     fixture.detectChanges();
     const key = (target: HTMLElement, name: string) => target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
     const play = fixture.nativeElement.querySelector('[data-player-control="play"]') as HTMLElement;
+    const change = spyOn(component, 'changeAudioGroup');
     key(document.body, 'ArrowDown');
     expect(document.activeElement).toBe(play);
     key(play, 'ArrowRight');
@@ -130,13 +134,19 @@ describe('Automatic next episode', () => {
     key(document.activeElement as HTMLElement, 'ArrowRight');
     key(document.activeElement as HTMLElement, 'ArrowRight');
     expect(document.activeElement?.getAttribute('data-player-control')).toBe('source');
-    key(document.activeElement as HTMLElement, 'ArrowDown');
+    // Without Enter, ArrowRight moves to audio-group without changing source
+    key(document.activeElement as HTMLElement, 'ArrowRight');
     expect(document.activeElement?.getAttribute('data-player-control')).toBe('audio-group');
-    const change = spyOn(component, 'changeAudioGroup');
+    expect(service.getAlternativeSource).not.toHaveBeenCalled();
+    expect(change).not.toHaveBeenCalled();
+    // Enter activates edit mode, then ArrowRight changes audio group
+    key(document.activeElement as HTMLElement, 'Enter');
+    expect(component.editingSelector).toBe('audio-group');
     key(document.activeElement as HTMLElement, 'ArrowRight');
     expect(change).toHaveBeenCalledWith('altyazi');
-    key(document.activeElement as HTMLElement, 'ArrowUp');
-    expect(document.activeElement?.getAttribute('data-player-control')).toBe('source');
+    // Escape exits edit mode without leaving the player
+    key(document.activeElement as HTMLElement, 'Escape');
+    expect(component.editingSelector).toBeNull();
     key(document.activeElement as HTMLElement, 'ArrowUp');
     expect(document.activeElement?.getAttribute('data-player-control')).toBe('seek');
     key(document.activeElement as HTMLElement, 'ArrowDown');

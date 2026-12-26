@@ -42,6 +42,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
   audioTracks: { id: number; label: string }[] = [];
   selectedAudioTrack = -1;
   audioError = '';
+  editingSelector: string | null = null;
   private manualAudioTrack = false;
   private audioTrackList?: AudioTrackList;
   private readonly audioTrackListener = () => this.refreshAudioTracks();
@@ -199,6 +200,14 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
 
   get selectorFocused(): boolean {
     return document.activeElement instanceof HTMLElement && !!document.activeElement.closest('.option-selector');
+  }
+
+  get selectorEditing(): boolean {
+    return this.editingSelector !== null;
+  }
+
+  onSelectorBlur(name: string) {
+    if (this.editingSelector === name) this.editingSelector = null;
   }
 
   get controlFocused(): boolean {
@@ -390,6 +399,10 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     if (event.target instanceof HTMLElement && event.target.closest('select')) return;
     if (event.key === 'Backspace' || event.key === 'Escape') {
       event.preventDefault();
+      if (this.editingSelector) {
+        this.editingSelector = null;
+        return;
+      }
       this.goBack();
       return;
     }
@@ -398,25 +411,40 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     const target = event.target instanceof HTMLElement ? event.target : null;
     const selector = target?.closest<HTMLElement>('.option-selector');
     if (selector) {
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter'].includes(event.key)) {
-        if (event.key === 'Enter' && target?.closest('button')) return;
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Enter', ' '].includes(event.key)) {
+        if ((event.key === 'Enter' || event.key === ' ') && target?.closest('button')) return;
         event.preventDefault();
         this.resetControlsTimer();
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        const name = selector.dataset['playerControl'] || '';
+        if (event.key === 'Enter' || event.key === ' ') {
+          if (!event.repeat) {
+            this.editingSelector = this.editingSelector === name ? null : name;
+          }
+          return;
+        }
+        if (this.editingSelector === name) {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            if (!event.repeat) {
+              const direction = event.key === 'ArrowLeft' ? -1 : 1;
+              switch (name) {
+                case 'source': void this.changeSource(direction); break;
+                case 'audio-group': this.cycleAudioGroup(direction); break;
+                case 'audio-track': this.cycleAudioTrack(direction); break;
+              }
+            }
+            return;
+          }
+          this.editingSelector = null;
+        }
+        if (event.key === 'ArrowUp') {
+          this.focusControl('seek', 'back');
+        } else if (event.key === 'ArrowDown') {
+          selector.blur();
+        } else {
           const controls = this.controlRowElements();
           const index = controls.indexOf(selector);
-          const next = controls[index + (event.key === 'ArrowDown' ? 1 : -1)];
-          if (event.key === 'ArrowUp' && !next?.matches('.option-selector')) this.focusControl('seek', 'play');
-          else if (next) next.focus();
-          else target?.blur();
-        }
-        else if (!event.repeat) {
-          const direction = event.key === 'ArrowLeft' ? -1 : 1;
-          switch (selector.dataset['playerControl']) {
-            case 'source': void this.changeSource(direction); break;
-            case 'audio-group': this.cycleAudioGroup(direction); break;
-            case 'audio-track': this.cycleAudioTrack(direction); break;
-          }
+          const next = index + (event.key === 'ArrowLeft' ? -1 : 1);
+          controls[Math.min(controls.length - 1, Math.max(0, next))]?.focus();
         }
       }
       return;

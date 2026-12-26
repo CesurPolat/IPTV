@@ -162,6 +162,8 @@
           #sourceControl
           data-player-control="source"
           class="source-number option-selector"
+          [class.editing]="editingSelector === 'source'"
+          (blur)="onSelectorBlur('source')"
           *ngIf="sourceNumber as number"
           tabindex="0"
           role="group"
@@ -197,6 +199,8 @@
           #audioGroupControl
           data-player-control="audio-group"
           class="audio-selector option-selector"
+          [class.editing]="editingSelector === 'audio-group'"
+          (blur)="onSelectorBlur('audio-group')"
           *ngIf="audioGroups.length > 1"
           tabindex="0"
           role="group"
@@ -232,6 +236,8 @@
           #audioTrackControl
           data-player-control="audio-track"
           class="audio-selector option-selector"
+          [class.editing]="editingSelector === 'audio-track'"
+          (blur)="onSelectorBlur('audio-track')"
           *ngIf="audioTracks.length > 1"
           tabindex="0"
           role="group"
@@ -279,7 +285,7 @@
       <span id="source-keyboard-hint"
         ><kbd>← →</kbd>
         {{
-          selectorFocused
+          selectorEditing
             ? "Seçimi değiştir"
             : controlFocused
               ? "Kontroller arasında gezin"
@@ -289,11 +295,13 @@
       ><span
         ><kbd>OK</kbd>
         {{
-          selectorFocused
-            ? "Sonraki seçenek"
-            : controlFocused
-              ? "Seç"
-              : "Oynat / duraklat"
+          selectorEditing
+            ? "Bitir"
+            : selectorFocused
+              ? "Seçimi aç"
+              : controlFocused
+                ? "Seç"
+                : "Oynat / duraklat"
         }}</span
       ><span class="back-guide"><kbd>↩</kbd> Geri dön</span>
     </div>

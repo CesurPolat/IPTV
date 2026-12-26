@@ -52,6 +52,12 @@ button:focus-visible,
   outline-offset: 5px;
   box-shadow: 0 0 0 9px rgba(255, 255, 255, 0.08);
 }
+.option-selector.editing {
+  outline: 3px solid var(--accent);
+  outline-offset: 5px;
+  background: rgba(229, 9, 20, 0.24);
+  box-shadow: 0 0 24px rgba(229, 9, 20, 0.45);
+}
 svg {
   width: 26px;
   height: 26px;
