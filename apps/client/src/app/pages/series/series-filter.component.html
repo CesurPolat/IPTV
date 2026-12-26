@@ -8,15 +8,13 @@
       <p>{{multiple ? 'Enter ile birden fazla seçenek işaretleyebilirsin.' : 'Ok tuşlarıyla gezin, Enter ile seç.'}}</p>
     </header>
     <div class="filter-options" role="group" [attr.aria-label]="label + ' seçenekleri'">
-      <button #menuItem type="button" *ngFor="let option of options" class="filter-option" [class.selected]="selected(option.value)"
+      <button #menuItem type="button" *ngFor="let option of options; trackBy: trackOption" class="filter-option" [class.selected]="selected(option.value)"
               [attr.aria-pressed]="selected(option.value)" (click)="choose(option.value)">
         <span>{{option.label}}</span><span class="selection-mark" aria-hidden="true">{{selected(option.value) ? '✓' : ''}}</span>
       </button>
       <p *ngIf="!options.length">Henüz seçenek bulunmuyor.</p>
     </div>
-    <footer><button #menuItem type="button" (click)="clear()">Seçimi temizle</button>
-      <button #menuItem type="button" class="done" (click)="close()">Tamam</button>
-    </footer>
+    <footer><button #menuItem type="button" (click)="close()">Kapat</button></footer>
     <p class="key-help">↑ ↓ Gezin · Enter Seç · Geri Kapat</p>
   </section>
 </div>

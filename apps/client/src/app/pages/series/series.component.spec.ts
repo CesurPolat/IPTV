@@ -1,4 +1,4 @@
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed, fakeAsync, flushMicrotasks, tick } from '@angular/core/testing';
 import { ActivatedRoute, Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
 import { BehaviorSubject } from 'rxjs';
@@ -51,21 +51,40 @@ describe('Shortizle archive and series detail', () => {
   it('moves from filters to results and back using only arrows', async () => {
     service.searchShortizle.and.resolveTo(page(1, ['example'], 1));
     fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
-    fixture.nativeElement.querySelector('.filter-toggle').click(); fixture.detectChanges();
     const input = fixture.nativeElement.querySelector('input[name="q"]'); input.focus();
     input.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     expect(document.activeElement!.closest('app-series-filter')).not.toBeNull();
-    const reset = fixture.nativeElement.querySelector('.reset-filters'); reset.focus();
-    reset.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+    const filters = fixture.nativeElement.querySelectorAll('app-series-filter button');
+    const lastFilter = filters[filters.length - 1]; lastFilter.focus();
+    lastFilter.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     const card = fixture.nativeElement.querySelector('.catalog-card'); expect(document.activeElement).toBe(card);
     card.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }));
-    expect(document.activeElement).toBe(reset);
+    expect(document.activeElement).toBe(lastFilter);
+  });
+
+  it('moves between the sidebar and results with Right and Left in the wide archive', async () => {
+    fixture.destroy();
+    spyOn(window, 'matchMedia').and.callThrough()
+      .withArgs('(min-width: 900px)').and.returnValue({ matches: true } as MediaQueryList);
+    fixture = TestBed.createComponent(SeriesComponent);
+    service.searchShortizle.and.resolveTo(page(1, ['example'], 1));
+    fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    const view: HTMLElement = fixture.nativeElement;
+    const filter = view.querySelector<HTMLButtonElement>('app-series-filter button')!;
+    const card = view.querySelector<HTMLAnchorElement>('.catalog-card')!;
+    expect(view.querySelector<HTMLFormElement>('.catalog-tools form')!.hidden).toBeFalse();
+    expect(card.closest('.catalog-page')?.querySelector('h1')?.textContent).toBe('Diziler');
+
+    filter.focus();
+    filter.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(card);
+    card.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }));
+    expect(document.activeElement).toBe(filter);
   });
 
   it('closes an open filter on Android Back without leaving Movies', async () => {
     const navigation = TestBed.inject(NavigationService); spyOn(navigation, 'back');
     fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
-    fixture.nativeElement.querySelector('.filter-toggle').click(); fixture.detectChanges();
     fixture.nativeElement.querySelector('app-series-filter button').click(); fixture.detectChanges();
     const event = new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true, cancelable: true });
     document.dispatchEvent(event); fixture.detectChanges();
@@ -73,19 +92,17 @@ describe('Shortizle archive and series detail', () => {
     expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
   });
 
-  it('keeps filters collapsed until opened and closes them on Back', async () => {
+  it('keeps the filter panel visible and handles Back without a collapse step', async () => {
     const navigation = TestBed.inject(NavigationService); spyOn(navigation, 'back');
     fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
-    const toggle = fixture.nativeElement.querySelector('.filter-toggle') as HTMLButtonElement;
-    const form = fixture.nativeElement.querySelector('#series-filters') as HTMLFormElement;
-    expect(form.hidden).toBeTrue();
-    toggle.focus(); fixture.detectChanges();
+    const view: HTMLElement = fixture.nativeElement;
+    const form = view.querySelector<HTMLFormElement>('#series-filters')!;
     expect(form.hidden).toBeFalse();
     const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-    toggle.dispatchEvent(event); fixture.detectChanges();
-    expect(form.hidden).toBeTrue();
-    expect(document.activeElement).toBe(toggle);
-    expect(navigation.back).not.toHaveBeenCalled();
+    view.querySelector('.home-back')!.dispatchEvent(event);
+    expect(form.hidden).toBeFalse();
+    expect(view.querySelector('.filter-toggle, .apply-filters, .reset-filters')).toBeNull();
+    expect(navigation.back).toHaveBeenCalledWith('/series');
   });
 
   it('handles the Android back event even while loading or showing an error', () => {
@@ -184,14 +201,14 @@ describe('Shortizle archive and series detail', () => {
     fixture.destroy(); expect(observer.disconnect).toHaveBeenCalled();
   });
 
-  it('resets paging when submitting edited filters and preserves filters for the next page', async () => {
+  it('resets paging when a filter changes', () => {
     const router = TestBed.inject(Router); spyOn(router, 'navigate').and.resolveTo(true);
     const component = fixture.componentInstance;
     component.archiveQuery = { q: 'selam', genres: ['aksiyon'], platform: 'reelshort', kind: 'dublaj', sort: 'popular', view: 'grid', page: 5 };
-    component.searchArchive();
-    expect(router.navigate).toHaveBeenCalledWith(['/series'], { queryParams: { ...component.archiveQuery, page: 1 } });
-    component.searchArchive(2);
-    expect(router.navigate).toHaveBeenCalledWith(['/series'], { queryParams: { ...component.archiveQuery, page: 2 } });
+    component.changeArchiveFilter('kind', 'altyazi');
+    expect(router.navigate).toHaveBeenCalledOnceWith(['/series'], {
+      queryParams: { ...component.archiveQuery, kind: 'altyazi', page: 1 }, replaceUrl: true
+    });
   });
 
   it('shows episodes and sends the resolved HLS URL to the player', async () => {
@@ -297,78 +314,71 @@ describe('Shortizle archive and series detail', () => {
     expect(view.querySelectorAll('.episode-card').length).toBe(25);
   });
 
-  it('toggles the filters and clears submitted filters from the form', async () => {
+  it('applies genre changes immediately and leaves the menu open for further choices', async () => {
     const router = TestBed.inject(Router);
     spyOn(router, 'navigate').and.callFake(async (_commands, extras) => {
       params.next(extras?.queryParams ?? {});
       return true;
     });
+    service.searchShortizle.and.callFake(async () => ({ ...page(1, []), options: {
+      genres: [{ value: 'aksiyon', label: 'Aksiyon' }, { value: 'komedi', label: 'Komedi' }], platforms: []
+    } }));
     fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
     const view: HTMLElement = fixture.nativeElement;
-    const toggle = view.querySelector<HTMLButtonElement>('.filter-toggle')!;
-    const form = view.querySelector<HTMLFormElement>('#series-filters')!;
+    view.querySelector<HTMLButtonElement>('app-series-filter button')!.click();
+    fixture.detectChanges();
 
-    expect(form.hidden).toBeTrue();
-    toggle.click(); fixture.detectChanges();
-    expect(form.hidden).toBeFalse();
-    toggle.click(); fixture.detectChanges();
-    expect(form.hidden).toBeTrue();
-
-    service.searchShortizle.and.resolveTo({ ...page(1, []), options: {
-      genres: [{ value: 'aksiyon', label: 'Aksiyon' }], platforms: [{ value: 'reelshort', label: 'ReelShort' }]
-    } });
-    params.next({ archive: '1', q: 'selam', genres: 'aksiyon', platform: 'reelshort', kind: 'altyazi', sort: 'new' });
+    const options = view.querySelectorAll<HTMLButtonElement>('.filter-option');
+    options[0].focus();
+    options[0].click();
+    expect(service.searchShortizle.calls.mostRecent().args[0].genres).toEqual(['aksiyon']);
     await fixture.whenStable(); fixture.detectChanges();
-    const chips = Array.from(view.querySelectorAll('.active-filters span'), chip => chip.textContent);
-    expect(chips).toEqual(['selam', 'Aksiyon', 'ReelShort', 'Altyazılı', 'En yeni']);
-    toggle.click(); fixture.detectChanges();
-    const reset = form.querySelector<HTMLButtonElement>('.reset-filters')!;
-    expect(reset.textContent).toContain('Filtreleri temizle');
-    reset.click();
-    await fixture.whenStable(); fixture.detectChanges();
-    expect(service.searchShortizle.calls.mostRecent().args[0]).toEqual({
-      q: '', genres: [], platform: '', kind: 'dublaj', sort: 'popular', view: 'grid', page: 1
-    });
-    toggle.click(); fixture.detectChanges();
-    expect(view.querySelector('.active-filters button')).toBeNull();
+    expect(view.querySelector('[role="dialog"]')).toBeTruthy();
+    expect(document.activeElement).toBe(options[0]);
+    options[1].click();
+    expect(service.searchShortizle.calls.mostRecent().args[0].genres).toEqual(['aksiyon', 'komedi']);
+    options[0].click();
+    expect(service.searchShortizle.calls.mostRecent().args[0].genres).toEqual(['komedi']);
   });
 
-  it('resumes episode on continue-card click and opens detail/remove via action sheet', async () => {
+  it('waits for typing to stop, applies the latest title once and cancels pending work on exit', fakeAsync(() => {
+    const navigate = spyOn(TestBed.inject(Router), 'navigate').and.callFake(async (_commands, extras) => {
+      params.next(extras?.queryParams ?? {});
+      return true;
+    });
+    fixture.detectChanges(); flushMicrotasks(); fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('input[name="q"]') as HTMLInputElement;
+    const type = (value: string) => {
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    type('diz');
+    tick(200);
+    type('dizi');
+    tick(299);
+    expect(navigate).not.toHaveBeenCalled();
+    tick(1);
+    expect(navigate.calls.count()).toBe(1);
+    expect(service.searchShortizle.calls.mostRecent().args[0].q).toBe('dizi');
+    type('başka');
+    fixture.destroy();
+    tick(300);
+    expect(navigate.calls.count()).toBe(1);
+  }));
+
+  it('keeps saved progress out of the archive results without removing it', async () => {
     const progress = TestBed.inject(SeriesProgressService);
     const key = 'series_progress_v1';
     const original = localStorage.getItem(key);
     localStorage.removeItem(key);
     try {
       progress.save(savedProgress);
-      const other = { ...savedProgress, series: seriesUrl + '-other', name: 'Other', updatedAt: 1 };
-      progress.save(other);
-      spyOn(progress, 'remove').and.callThrough();
-      const resumeSpy = spyOn(fixture.componentInstance, 'resumeSeries').and.resolveTo();
+      service.searchShortizle.and.resolveTo(page(1, ['example'], 1));
       fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
       const view: HTMLElement = fixture.nativeElement;
-      const card = view.querySelector<HTMLButtonElement>('.continue-card')!;
-
-      card.click();
-      expect(resumeSpy).toHaveBeenCalledOnceWith(savedProgress);
-
-      const navSpy = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
-      card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-      fixture.detectChanges();
-      view.querySelector<HTMLButtonElement>('.sheet-btn.primary')!.click();
-      expect(navSpy).toHaveBeenCalledWith(['/series'], { queryParams: { url: seriesUrl } });
-
-      card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-      fixture.detectChanges();
-      const removeBtn = view.querySelector<HTMLButtonElement>('.sheet-btn.danger')!;
-      expect(removeBtn).toBeTruthy();
-      removeBtn.click();
-      fixture.detectChanges();
-
-      expect(progress.remove).toHaveBeenCalledOnceWith(seriesUrl);
-      expect(progress.list()).toEqual([other]);
-      expect(fixture.componentInstance.continueWatching).toEqual([other]);
-      expect(view.querySelectorAll('.continue-item').length).toBe(1);
-      expect(service.getSeriesDetails).not.toHaveBeenCalled();
+      expect(view.querySelectorAll('.catalog-card').length).toBe(1);
+      expect(view.textContent).not.toContain('Kaldığın yerden devam');
+      expect(progress.list()).toEqual([savedProgress]);
     } finally {
       if (original === null) localStorage.removeItem(key);
       else localStorage.setItem(key, original);

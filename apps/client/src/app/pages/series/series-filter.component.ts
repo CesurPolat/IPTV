@@ -29,6 +29,8 @@ export class SeriesFilterComponent {
 
   selected(value: string) { return this.selectedValues.includes(value) || (!value && !this.selectedValues.length); }
 
+  trackOption(_index: number, option: { value: string }): string { return option.value; }
+
   open() {
     this.isOpen = true;
     this.cdr.detectChanges();
@@ -49,8 +51,6 @@ export class SeriesFilterComponent {
     this.selectionChange.emit(next);
     if (!this.multiple) this.close();
   }
-
-  clear() { this.selectedValues = []; this.selectionChange.emit([]); }
 
   private focus(index: number) {
     const item = this.menuItems.toArray()[index]?.nativeElement;

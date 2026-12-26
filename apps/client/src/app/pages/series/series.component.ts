@@ -7,7 +7,6 @@ import { NavigationService } from '../../services/navigation.service';
 import { Subscription } from 'rxjs';
 import { SeriesProgress, SeriesProgressService } from '../../services/series-progress.service';
 import { SeriesFilterComponent } from './series-filter.component';
-import { ContinueActionsComponent } from '../../components/continue-actions/continue-actions.component';
 
 interface Episode {
   id: string;
@@ -28,23 +27,16 @@ const DEFAULT_ARCHIVE_QUERY: ShortizleSearchQuery = { q: '', genres: [], platfor
 @Component({
   selector: 'app-series',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule, SeriesFilterComponent, ContinueActionsComponent],
+  imports: [CommonModule, RouterLink, FormsModule, SeriesFilterComponent],
   templateUrl: './series.component.html',
   styleUrl: './series.component.scss'
 })
 export class SeriesComponent implements OnInit, OnDestroy {
-  @ViewChild('filterToggle') filterToggle?: ElementRef<HTMLButtonElement>;
-  filtersExpanded = false;
-  private suppressFilterFocus = false;
-  @ViewChildren('continueCard') continueCards!: QueryList<ElementRef<HTMLButtonElement>>;
-  continueWatching: SeriesProgress[] = [];
-  activeContinueMenu: SeriesProgress | null = null;
+  @ViewChild('archiveHome') archiveHome?: ElementRef<HTMLAnchorElement>;
+  private readonly wideArchive = window.matchMedia('(min-width: 900px)');
+  private searchTimer?: ReturnType<typeof setTimeout>;
   continueError = '';
   continueLoading = false;
-  private longPressTimer?: number;
-  private suppressNextContinueClick = false;
-  private keyboardLongPressItem: SeriesProgress | null = null;
-  private keyboardLongPressTriggered = false;
   @ViewChildren('episodeCard') episodeCards!: QueryList<ElementRef>;
   @ViewChildren('seasonTab') seasonTabs!: QueryList<ElementRef>;
   @ViewChildren('episodeRange') episodeRangeButtons!: QueryList<ElementRef<HTMLButtonElement>>;
@@ -127,29 +119,30 @@ export class SeriesComponent implements OnInit, OnDestroy {
       this.loadingMore = false;
       this.loadMoreError = '';
       this.seriesUrl = params['url'] || '';
-      this.continueWatching = this.progress.list();
       this.continueError = '';
       this.seriesData = null;
       this.playbackError = '';
       this.seasons = [];
       this.selectedSeason = null;
       this.currentSeriesProgress = null;
-      this.filterMenus?.forEach(menu => { menu.isOpen = false; });
       if (this.seriesUrl) {
+        this.cancelArchiveSearch();
         this.fetchSeriesDetails();
       } else {
-        this.archiveQuery = { q: params['q'] || '', genres: params['genres'] ? [params['genres']].flat() : [],
+        const query: ShortizleSearchQuery = { q: params['q'] || '', genres: params['genres'] ? [params['genres']].flat() : [],
           platform: params['platform'] || '', kind: params['kind'] ?? DEFAULT_ARCHIVE_QUERY.kind,
           sort: params['sort'] || DEFAULT_ARCHIVE_QUERY.sort, view: params['view'] || DEFAULT_ARCHIVE_QUERY.view,
           page: Number(params['page']) || 1 };
-        this.fetchArchive();
+        const q = this.searchTimer === undefined ? query.q : this.archiveQuery.q;
+        this.archiveQuery = { ...query, q };
+        void this.fetchArchive(query);
       }
     });
   }
 
   ngOnDestroy() {
     this.destroyed = true;
-    window.clearTimeout(this.longPressTimer);
+    this.cancelArchiveSearch();
     this.routeSubscription?.unsubscribe(); this.loadVersion++;
     this.archiveObserver?.disconnect();
     if (this.observeFrame !== undefined) cancelAnimationFrame(this.observeFrame);
@@ -161,37 +154,31 @@ export class SeriesComponent implements OnInit, OnDestroy {
 
   retry() { this.seriesUrl ? this.fetchSeriesDetails() : this.fetchArchive(); }
 
-  searchArchive(page = 1) {
-    this.router.navigate(['/series'], { queryParams: { ...this.archiveQuery, page } });
+  searchArchive() {
+    this.cancelArchiveSearch();
+    void this.router.navigate(['/series'], {
+      queryParams: { ...this.archiveQuery, q: this.archiveQuery.q.trim(), page: 1 },
+      replaceUrl: true
+    });
   }
 
-  clearArchiveFilters() {
-    this.archiveQuery = { ...DEFAULT_ARCHIVE_QUERY };
-    this.router.navigate(['/series']);
+  queueArchiveSearch(q: string) {
+    this.archiveQuery.q = q;
+    this.cancelArchiveSearch();
+    this.searchTimer = setTimeout(() => this.searchArchive(), 300);
   }
 
-  get hasActiveArchiveFilters(): boolean {
-    const query = this.loadedArchiveQuery;
-    return !!query && !!(query.q?.trim() || query.genres.length || query.platform ||
-      query.kind !== DEFAULT_ARCHIVE_QUERY.kind || query.sort !== DEFAULT_ARCHIVE_QUERY.sort ||
-      query.view !== DEFAULT_ARCHIVE_QUERY.view);
+  changeArchiveFilter<K extends Exclude<keyof ShortizleSearchQuery, 'q' | 'page'>>(key: K, value: ShortizleSearchQuery[K]) {
+    this.archiveQuery[key] = value;
+    this.searchArchive();
   }
 
-  get archiveFilterChips(): string[] {
-    const query = this.loadedArchiveQuery;
-    if (!query) return [];
-    const label = (options: {value: string; label: string}[], value: string) =>
-      options.find(option => option.value === value)?.label ?? value;
-    const chips = query.genres.map(genre => label(this.filterOptions.genres, genre));
-    if (query.q?.trim()) chips.unshift(query.q.trim());
-    if (query.platform) chips.push(label(this.filterOptions.platforms, query.platform));
-    chips.push(label(this.kindOptions, query.kind));
-    if (query.sort !== DEFAULT_ARCHIVE_QUERY.sort) chips.push(label(this.sortOptions, query.sort));
-    if (query.view !== DEFAULT_ARCHIVE_QUERY.view) chips.push(label(this.viewOptions, query.view));
-    return chips;
+  private cancelArchiveSearch() {
+    clearTimeout(this.searchTimer);
+    this.searchTimer = undefined;
   }
 
-  async fetchArchive() {
+  async fetchArchive(query = this.loadedArchiveQuery ?? this.archiveQuery) {
     const version = ++this.loadVersion;
     this.isLoading = true;
     this.error = '';
@@ -199,7 +186,7 @@ export class SeriesComponent implements OnInit, OnDestroy {
     this.loadingMore = false;
     this.loadMoreError = '';
     this.archiveEnded = false;
-    this.loadedArchiveQuery = { ...this.archiveQuery, genres: [...(this.archiveQuery.genres || [])] };
+    this.loadedArchiveQuery = { ...query, genres: [...query.genres] };
     try {
       const result = await this.tvChannelsService.searchShortizle(this.loadedArchiveQuery);
       if (version !== this.loadVersion) return;
@@ -224,7 +211,6 @@ export class SeriesComponent implements OnInit, OnDestroy {
     this.loadingMore = true;
     this.loadMoreError = '';
     try {
-      // Use submitted filters, not edits that have not been applied yet.
       const result = await this.tvChannelsService.searchShortizle({ ...this.loadedArchiveQuery, page });
       if (version !== this.loadVersion) return;
       if (result.page !== page) throw new Error('Unexpected archive page');
@@ -374,108 +360,13 @@ export class SeriesComponent implements OnInit, OnDestroy {
     } finally { this.continueLoading = false; }
   }
 
-  trackContinueItem(_index: number, item: SeriesProgress): string { return item.series; }
-
-  openContinueSeries(item: SeriesProgress) {
-    this.activeContinueMenu = null;
-    void this.router.navigate(['/series'], { queryParams: { url: item.series } });
-  }
-
-  onContinueClick(item: SeriesProgress) {
-    if (this.suppressNextContinueClick) {
-      this.suppressNextContinueClick = false;
-      return;
-    }
-    void this.resumeSeries(item);
-  }
-
-  startContinueLongPress(item: SeriesProgress) {
-    this.cancelContinueLongPress();
-    this.longPressTimer = window.setTimeout(() => {
-      this.suppressNextContinueClick = true;
-      this.keyboardLongPressTriggered = true;
-      this.activeContinueMenu = item;
-    }, 450);
-  }
-
-  cancelContinueLongPress() {
-    window.clearTimeout(this.longPressTimer);
-    this.longPressTimer = undefined;
-  }
-
-  openContinueMenu(item: SeriesProgress, event?: Event) {
-    event?.preventDefault();
-    event?.stopPropagation();
-    this.cancelContinueLongPress();
-    this.keyboardLongPressItem = null;
-    this.keyboardLongPressTriggered = false;
-    this.activeContinueMenu = item;
-  }
-
-  removeContinueWatching(item: SeriesProgress) {
-    const index = this.continueWatching.indexOf(item);
-    this.activeContinueMenu = null;
-    this.progress.remove(item.series);
-    this.continueWatching = this.progress.list();
-    setTimeout(() => {
-      const cards = this.continueCards.toArray();
-      (cards[Math.min(index, cards.length - 1)]?.nativeElement ||
-        this.catalogCards?.first?.nativeElement || this.filterToggle?.nativeElement)?.focus();
-    });
-  }
-
-  handleContinueKey(event: KeyboardEvent, index: number) {
-    const item = this.continueWatching[index];
-    if (event.key === 'ContextMenu') {
-      if (item) this.openContinueMenu(item, event);
-      return;
-    }
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!item || event.repeat) return;
-      this.keyboardLongPressItem = item;
-      this.keyboardLongPressTriggered = false;
-      this.startContinueLongPress(item);
-      return;
-    }
-    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
-    event.preventDefault(); event.stopPropagation();
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      const next = Math.max(0, Math.min(this.continueWatching.length - 1, index + (event.key === 'ArrowRight' ? 1 : -1)));
-      this.continueCards.toArray()[next]?.nativeElement.focus();
-    } else if (event.key === 'ArrowUp') this.focusFilter(this.lastFilterIndex);
-    else (this.catalogCards?.first?.nativeElement || this.resultsActions?.first?.nativeElement)?.focus();
-  }
-
-  handleContinueKeyUp(event: KeyboardEvent, index: number) {
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    event.stopPropagation();
-    const item = this.keyboardLongPressItem || this.continueWatching[index];
-    const triggered = this.keyboardLongPressTriggered;
-    this.cancelContinueLongPress();
-    this.keyboardLongPressItem = null;
-    this.keyboardLongPressTriggered = false;
-    if (!triggered && item) {
-      void this.resumeSeries(item);
-    }
-  }
-
   @HostListener('window:keydown', ['$event'])
   handleKeyboardEvent(event: KeyboardEvent) {
-    if (this.activeContinueMenu) return;
     const openMenu = this.filterMenus?.find(menu => menu.isOpen);
     if (openMenu) { openMenu.handleKey(event); return; }
     if (event.defaultPrevented) return;
     if (event.key === 'Backspace' || event.key === 'Escape') {
       if (event.key === 'Backspace' && (event.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')) return;
-      if (!this.seriesUrl && this.filtersExpanded) {
-        event.preventDefault();
-        this.filtersExpanded = false;
-        this.focusFilterToggle();
-        return;
-      }
       event.preventDefault();
       this.goBack();
       return;
@@ -553,7 +444,13 @@ export class SeriesComponent implements OnInit, OnDestroy {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key)) event.preventDefault();
     switch (event.key) {
       case 'ArrowRight': this.activeTitleIndex = Math.min(this.activeTitleIndex + 1, items.length - 1); break;
-      case 'ArrowLeft': this.activeTitleIndex = Math.max(0, this.activeTitleIndex - 1); break;
+      case 'ArrowLeft':
+        if (this.wideArchive.matches && this.activeTitleIndex % this.archiveColumns() === 0) {
+          this.focusFilter(this.lastFilterIndex);
+          return;
+        }
+        this.activeTitleIndex = Math.max(0, this.activeTitleIndex - 1);
+        break;
       case 'ArrowDown': {
         const nextIndex = this.activeTitleIndex + this.archiveColumns();
         if (nextIndex >= items.length) {
@@ -569,7 +466,8 @@ export class SeriesComponent implements OnInit, OnDestroy {
       case 'ArrowUp': {
         const columns = this.archiveColumns();
         if (this.activeTitleIndex < columns) {
-          if (this.continueCards?.first) this.continueCards.first.nativeElement.focus(); else this.focusFilter(this.lastFilterIndex); return;
+          this.focusFilter(this.lastFilterIndex);
+          return;
         }
         this.activeTitleIndex -= columns;
         break;
@@ -596,52 +494,29 @@ export class SeriesComponent implements OnInit, OnDestroy {
   }
 
   private focusFilter(index: number) {
-    if (!this.filtersExpanded) {
-      this.filterToggle?.nativeElement.focus({ preventScroll: true });
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      return;
-    }
     const controls = this.controls();
     const target = controls[Math.min(index, controls.length - 1)];
     target?.focus({ preventScroll: true });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
-  openFiltersOnFocus() {
-    if (!this.suppressFilterFocus) this.filtersExpanded = true;
-  }
-
-  toggleFilters() {
-    this.filtersExpanded = !this.filtersExpanded;
-    this.focusFilterToggle();
-  }
-
-  private focusFilterToggle() {
-    this.suppressFilterFocus = true;
-    this.filterToggle?.nativeElement.focus();
-    this.suppressFilterFocus = false;
-  }
-
-  handleCatalogToolbarKey(event: KeyboardEvent) {
-    const current = (event.target as HTMLElement).closest<HTMLElement>('a, button');
-    if (!current || event.defaultPrevented) return;
+  handleArchiveHomeKey(event: KeyboardEvent) {
     if (event.key === 'Enter') {
       event.stopPropagation();
     } else if (event.key === 'ArrowDown') {
-      this.filterToggleDown(event);
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      const controls = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('a, button'));
-      const step = event.key === 'ArrowRight' ? 1 : -1;
       event.preventDefault();
-      controls[controls.indexOf(current) + step]?.focus();
+      this.focusFilter(this.lastFilterIndex);
+    } else if (event.key === 'ArrowRight' && this.wideArchive.matches) {
+      event.preventDefault();
+      this.focusArchive();
     }
   }
 
-  filterToggleDown(event: Event) {
-    event.preventDefault();
-    event.stopPropagation();
-    if (this.filtersExpanded) this.focusFilter(this.lastFilterIndex);
-    else (this.continueCards?.first?.nativeElement || this.catalogCards?.first?.nativeElement || this.resultsActions?.first?.nativeElement)?.focus();
+  private focusArchive() {
+    const target = this.catalogCards?.get(this.activeTitleIndex)?.nativeElement
+      ?? this.resultsActions?.find(action => !action.nativeElement.disabled)?.nativeElement;
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
   handleFilterKey(event: KeyboardEvent) {
@@ -652,6 +527,10 @@ export class SeriesComponent implements OnInit, OnDestroy {
     const current = controls[index];
     if (current.tagName === 'INPUT' && ['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
     event.preventDefault();
+    if (event.key === 'ArrowRight' && this.wideArchive.matches) {
+      this.focusArchive();
+      return;
+    }
     const rect = current.getBoundingClientRect();
     const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
     const sign = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
@@ -663,10 +542,8 @@ export class SeriesComponent implements OnInit, OnDestroy {
       return { i, distance, score: distance + Math.abs(horizontal ? dy : dx) * 3 };
     }).filter(candidate => candidate.distance > 5).sort((a, b) => a.score - b.score);
     if (candidates.length) this.focusFilter(candidates[0].i);
-    else if (event.key === 'ArrowDown') {
-      const target = this.continueCards?.first?.nativeElement || this.catalogCards?.first?.nativeElement || this.resultsActions?.find(action => !action.nativeElement.disabled)?.nativeElement;
-      target?.focus(); target?.scrollIntoView({ block: 'nearest' });
-    }
+    else if (event.key === 'ArrowDown') this.focusArchive();
+    else if (event.key === 'ArrowUp') this.archiveHome?.nativeElement.focus();
   }
 
   private archiveColumns(): number {

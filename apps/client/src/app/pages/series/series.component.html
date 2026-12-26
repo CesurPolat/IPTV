@@ -1,91 +1,65 @@
-<section class="catalog-tools" *ngIf="!seriesUrl">
-  <div class="filter-heading" [class.collapsed]="!filtersExpanded">
-    <div class="heading-left" (keydown)="handleCatalogToolbarKey($event)">
-      <a class="home-back" routerLink="/home" aria-label="Ana sayfaya dön">← Ana</a>
-      <button #filterToggle class="filter-toggle" type="button" [attr.aria-expanded]="filtersExpanded" aria-controls="series-filters"
-        (focus)="openFiltersOnFocus()" (pointerdown)="$event.preventDefault()" (click)="toggleFilters()">
-        Filtreler <span aria-hidden="true">{{filtersExpanded ? '▴' : '▾'}}</span>
-      </button>
-    </div>
-    <p><kbd>↑ ↓ ← →</kbd> Gezin <kbd>Enter</kbd> Seç <kbd>Geri</kbd> Kapat</p>
-  </div>
-  <div class="active-filters" *ngIf="!filtersExpanded" role="group" aria-label="Etkin filtreler">
-    <span *ngFor="let chip of archiveFilterChips">{{chip}}</span>
-    <button *ngIf="hasActiveArchiveFilters" type="button" (click)="clearArchiveFilters()">Temizle</button>
-  </div>
-  <form id="series-filters" class="filter-grid" [hidden]="!filtersExpanded" (ngSubmit)="searchArchive()" (keydown)="handleFilterKey($event)" (focusin)="rememberFilterFocus()" aria-label="Dizi arama filtreleri">
-    <label class="query-field">Dizi adı<input #filterControl name="q" [(ngModel)]="archiveQuery.q" maxlength="200" placeholder="Bir dizi adı yaz...">
-      <span>Enter ile ara · ↓ Filtrelere geç</span>
-    </label>
-    <app-series-filter #filterControl label="Türler" [options]="filterOptions.genres" [multiple]="true"
-      [selectedValues]="archiveQuery.genres" (selectionChange)="archiveQuery.genres = $event" />
-    <app-series-filter #filterControl label="Platform" [options]="[{value: '', label: 'Tümü'}].concat(filterOptions.platforms)"
-      [selectedValues]="[archiveQuery.platform]" (selectionChange)="archiveQuery.platform = $event[0] || ''" />
-    <app-series-filter #filterControl label="Ses / Dil" [options]="kindOptions"
-      [selectedValues]="[archiveQuery.kind]" (selectionChange)="archiveQuery.kind = $event[0] || ''" />
-    <app-series-filter #filterControl label="Sıralama" [options]="sortOptions"
-      [selectedValues]="[archiveQuery.sort]" (selectionChange)="archiveQuery.sort = $event[0] || 'popular'" />
-    <app-series-filter #filterControl label="Görünüm" [options]="viewOptions"
-      [selectedValues]="[archiveQuery.view]" (selectionChange)="archiveQuery.view = $event[0] || 'grid'" />
-    <div class="filter-actions">
-      <button #filterControl class="apply-filters" type="submit" [disabled]="isLoading">Dizileri göster <span aria-hidden="true">→</span></button>
-      <button #filterControl class="reset-filters" type="button" (click)="clearArchiveFilters()" [disabled]="isLoading">Filtreleri temizle</button>
-    </div>
-  </form>
-</section>
+<div class="catalog-layout" *ngIf="!seriesUrl">
+  <aside class="catalog-tools" aria-label="Dizi filtreleri">
+    <header class="filter-heading">
+      <a #archiveHome class="home-back" routerLink="/home" aria-label="Ana sayfaya dön" (keydown)="handleArchiveHomeKey($event)">← Ana</a>
+      <h2>Filtreler</h2>
+    </header>
+    <form id="series-filters" class="filter-grid" (ngSubmit)="searchArchive()" (keydown)="handleFilterKey($event)" (focusin)="rememberFilterFocus()" aria-label="Dizi arama filtreleri">
+      <label class="query-field">Dizi adı
+        <input #filterControl type="search" name="q" [ngModel]="archiveQuery.q" (ngModelChange)="queueArchiveSearch($event)" maxlength="200" placeholder="Bir dizi adı yaz...">
+      </label>
+      <app-series-filter #filterControl label="Türler" [options]="filterOptions.genres" [multiple]="true"
+        [selectedValues]="archiveQuery.genres" (selectionChange)="changeArchiveFilter('genres', $event)" />
+      <app-series-filter #filterControl label="Platform" [options]="[{value: '', label: 'Tümü'}].concat(filterOptions.platforms)"
+        [selectedValues]="[archiveQuery.platform]" (selectionChange)="changeArchiveFilter('platform', $event[0] || '')" />
+      <app-series-filter #filterControl label="Ses / Dil" [options]="kindOptions"
+        [selectedValues]="[archiveQuery.kind]" (selectionChange)="changeArchiveFilter('kind', $event[0] || '')" />
+      <app-series-filter #filterControl label="Sıralama" [options]="sortOptions"
+        [selectedValues]="[archiveQuery.sort]" (selectionChange)="changeArchiveFilter('sort', $event[0] || 'popular')" />
+      <app-series-filter #filterControl label="Görünüm" [options]="viewOptions"
+        [selectedValues]="[archiveQuery.view]" (selectionChange)="changeArchiveFilter('view', $event[0] || 'grid')" />
+    </form>
+  </aside>
 
-<section class="catalog-page continue-page" *ngIf="!seriesUrl && continueWatching.length">
-  <h2>Kaldığın yerden devam</h2>
-  <div class="collection-items">
-    <div class="continue-item" *ngFor="let item of continueWatching; let i = index; trackBy: trackContinueItem">
-      <button type="button" class="catalog-card continue-card"
-        #continueCard [disabled]="continueLoading"
-        (click)="onContinueClick(item)"
-        (pointerdown)="startContinueLongPress(item)"
-        (pointerup)="cancelContinueLongPress()"
-        (pointerleave)="cancelContinueLongPress()"
-        (pointercancel)="cancelContinueLongPress()"
-        (contextmenu)="openContinueMenu(item, $event)"
-        (keydown)="handleContinueKey($event, i)"
-        (keyup)="handleContinueKeyUp($event, i)">
-        <img *ngIf="item.image; else continueNoPoster" [src]="item.image" [alt]="item.name" loading="lazy">
-        <ng-template #continueNoPoster><div class="poster-placeholder">{{item.name}}</div></ng-template>
-        <div class="catalog-card-info"><h3>{{item.name}}</h3><p>{{item.season}}. Sezon · {{item.episode}}. Bölüm</p><p>Basılı tut · Seçenekler</p></div>
-      </button>
-    </div>
-  </div>
-  <p *ngIf="continueLoading" role="status">Bölüm açılıyor...</p>
-  <p *ngIf="continueError" role="alert">{{continueError}}</p>
-</section>
-
-<section class="catalog-page" *ngIf="!seriesUrl && !isLoading && !error && archiveResult">
-  <header><h1>Dizi arama</h1><p>{{archiveResult.total}} sonuç · {{archiveResult.items.length}} dizi gösteriliyor</p></header>
-  <div class="archive-results" [class.list-view]="archiveQuery.view === 'list'">
-    <a class="catalog-card" *ngFor="let title of archiveResult.items; let col = index" #catalogCard
-       [routerLink]="['/series']" [queryParams]="{url: title.url}" [class.active]="activeTitleIndex === col"
-       (focus)="activeTitleIndex = col">
-      <img *ngIf="title.posterUrl; else archiveNoPoster" [src]="title.posterUrl" [alt]="title.name" loading="lazy">
-      <ng-template #archiveNoPoster><div class="poster-placeholder">{{title.name}}</div></ng-template>
-      <div class="catalog-card-info"><h3>{{title.name}}</h3><p>{{title.episodeCount}} bölüm <span *ngIf="title.isAdult"> · 18+</span></p>
-        <p class="languages"><span *ngIf="title.hasDublaj">Dublaj</span><span *ngIf="title.hasAltyazi">Altyazı</span></p>
-        <p *ngIf="archiveQuery.view === 'list'">{{title.description}}</p>
+  <section class="catalog-page" aria-labelledby="archive-heading">
+    <header>
+      <h1 id="archive-heading">Diziler</h1>
+      <p *ngIf="!isLoading && !error && archiveResult as result">{{result.total}} sonuç · {{result.items.length}} dizi gösteriliyor</p>
+    </header>
+    <ng-container *ngIf="isLoading" [ngTemplateOutlet]="loadingState"></ng-container>
+    <ng-container *ngIf="!isLoading && error" [ngTemplateOutlet]="errorState"></ng-container>
+    <ng-container *ngIf="!isLoading && !error && archiveResult as result">
+      <div class="archive-results" [class.list-view]="archiveQuery.view === 'list'">
+        <a class="catalog-card" *ngFor="let title of result.items; let col = index" #catalogCard
+           [routerLink]="['/series']" [queryParams]="{url: title.url}" [class.active]="activeTitleIndex === col"
+           (focus)="activeTitleIndex = col">
+          <img *ngIf="title.posterUrl; else archiveNoPoster" [src]="title.posterUrl" [alt]="title.name" loading="lazy">
+          <ng-template #archiveNoPoster><div class="poster-placeholder">{{title.name}}</div></ng-template>
+          <div class="catalog-card-info"><h3>{{title.name}}</h3><p>{{title.episodeCount}} bölüm <span *ngIf="title.isAdult"> · 18+</span></p>
+            <p class="languages"><span *ngIf="title.hasDublaj">Dublaj</span><span *ngIf="title.hasAltyazi">Altyazı</span></p>
+            <p *ngIf="archiveQuery.view === 'list'">{{title.description}}</p>
+          </div>
+        </a>
       </div>
-    </a>
-  </div>
-  <p *ngIf="!archiveResult.items.length" role="status">Bu filtrelerle dizi bulunamadı.</p>
-  <div #archiveSentinel class="archive-load-status" aria-live="polite" [attr.aria-busy]="loadingMore">
-    <p *ngIf="loadingMore" role="status">Diğer diziler yükleniyor...</p>
-    <div *ngIf="loadMoreError" role="alert">
-      <p>{{loadMoreError}}</p>
-      <button #resultsAction type="button" (click)="loadNextArchivePage()">Tekrar dene</button>
-    </div>
-    <p *ngIf="!hasMoreArchive && archiveResult.items.length">Tüm sonuçlar gösteriliyor.</p>
-  </div>
-</section>
-
-<div class="catalog-error" *ngIf="!isLoading && error" role="alert">
-  <p>{{error}}</p><button #resultsAction (click)="retry()">Tekrar dene</button>
+      <p *ngIf="!result.items.length" role="status">Bu filtrelerle dizi bulunamadı.</p>
+      <div #archiveSentinel class="archive-load-status" aria-live="polite" [attr.aria-busy]="loadingMore">
+        <p *ngIf="loadingMore" role="status">Diğer diziler yükleniyor...</p>
+        <div *ngIf="loadMoreError" role="alert">
+          <p>{{loadMoreError}}</p>
+          <button #resultsAction type="button" (click)="loadNextArchivePage()">Tekrar dene</button>
+        </div>
+        <p *ngIf="!hasMoreArchive && result.items.length">Tüm sonuçlar gösteriliyor.</p>
+      </div>
+    </ng-container>
+  </section>
 </div>
+
+<ng-container *ngIf="seriesUrl && !isLoading && error" [ngTemplateOutlet]="errorState"></ng-container>
+<ng-template #errorState>
+  <div class="catalog-error" role="alert">
+    <p>{{error}}</p><button #resultsAction type="button" (click)="retry()">Tekrar dene</button>
+  </div>
+</ng-template>
 
 <div class="series-page" *ngIf="!isLoading && !error && seriesData">
   <div class="backdrop" [style.backgroundImage]="'url(' + seriesData.image + ')'">
@@ -156,15 +130,10 @@
   </div>
 </div>
 
-<div class="loading" *ngIf="isLoading">
-  <div class="spinner"></div>
-  <p>{{seriesUrl ? 'Dizi detayları yükleniyor...' : 'Diziler aranıyor...'}}</p>
-</div>
-
-<app-continue-actions
-  [item]="activeContinueMenu"
-  (resume)="activeContinueMenu = null; resumeSeries($event)"
-  (openDetail)="openContinueSeries($event)"
-  (remove)="removeContinueWatching($event)"
-  (close)="activeContinueMenu = null">
-</app-continue-actions>
+<ng-container *ngIf="seriesUrl && isLoading" [ngTemplateOutlet]="loadingState"></ng-container>
+<ng-template #loadingState>
+  <div class="loading" role="status">
+    <div class="spinner" aria-hidden="true"></div>
+    <p>{{seriesUrl ? 'Dizi detayları yükleniyor...' : 'Diziler aranıyor...'}}</p>
+  </div>
+</ng-template>

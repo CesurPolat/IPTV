@@ -43,18 +43,16 @@ describe('Remote filter selection', () => {
   it('traps Tab, closes on Backspace and preserves the selection', () => {
     component.selectedValues = ['aksiyon']; open();
     key('Tab', true);
-    expect(document.activeElement!.textContent).toContain('Tamam');
+    expect(document.activeElement!.textContent).toContain('Kapat');
     key('Tab'); expect(document.activeElement!.textContent).toContain('Aksiyon');
     key('Backspace');
     expect(component.isOpen).toBeFalse(); expect(component.selectedValues).toEqual(['aksiyon']);
   });
 
-  it('clears multiple selections and returns focus through the Done action', () => {
+  it('closes the multi-select without changing the selected genres', () => {
     component.multiple = true; component.selectedValues = ['aksiyon', 'komedi']; open();
-    const items = component.menuItems.toArray();
-    items[3].nativeElement.focus(); key('Enter'); fixture.detectChanges();
-    expect(component.selectedValues).toEqual([]);
-    key('ArrowDown'); key('Enter');
+    key('ArrowUp'); key('Enter'); fixture.detectChanges();
+    expect(component.selectedValues).toEqual(['aksiyon', 'komedi']);
     expect(component.isOpen).toBeFalse(); expect(document.activeElement).toBe(component.trigger.nativeElement);
   });
 });
