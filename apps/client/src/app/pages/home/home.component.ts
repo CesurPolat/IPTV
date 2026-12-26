@@ -6,7 +6,7 @@ import { matArrowForward, matMic, matMovie, matRadio, matSearch, matSettings, ma
 import { environment } from '../../../environments/environment';
 import { NotificationService } from '../../services/notification.service';
 import { SeriesProgress, SeriesProgressService } from '../../services/series-progress.service';
-import { Channel, TvChannelsService } from '../../services/tv-channels.service';
+import { Channel, ShortizleCollection, TvChannelsService } from '../../services/tv-channels.service';
 import { isTvMode } from '../../services/tv-mode';
 import { VoiceSearchService } from '../../services/voice-search.service';
 import { ContinueActionsComponent } from '../../components/continue-actions/continue-actions.component';
@@ -46,10 +46,12 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
   channels: Channel[] = [];
   quickChannels: Channel[] = [];
   continueWatching: SeriesProgress[] = [];
+  collections: ShortizleCollection[] = [];
   activeContinueMenu: SeriesProgress | null = null;
   tvMode = false;
   clock = '';
   private clockTimer?: number;
+  private destroyed = false;
   private longPressTimer?: number;
   private suppressNextContinueClick = false;
   private keyboardLongPressItem: SeriesProgress | null = null;
@@ -62,6 +64,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
   ngOnInit(): void {
     this.updateTvMode();
     this.continueWatching = this.progressService.list().slice(0, 6);
+    void this.loadCollections();
     this.channelsService.loadChannels().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: channels => {
         this.channels = channels.filter(channel => channel.category === 'TVChannel');
@@ -76,6 +79,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     window.clearInterval(this.clockTimer);
     window.clearTimeout(this.longPressTimer);
   }
@@ -256,6 +260,17 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
     void this.router.navigate(['/search'], { queryParams: { q: query } });
   }
 
+  private async loadCollections(): Promise<void> {
+    try {
+      const catalog = await this.channelsService.getShortizleCollections();
+      if (!this.destroyed) {
+        this.collections = catalog.collections.filter(collection => collection.items.length > 0);
+      }
+    } catch {
+      // Collections are optional on the home screen.
+    }
+  }
+
   private homeControl(id: string): HTMLElement | null {
     return this.host.nativeElement.querySelector<HTMLElement>(`[data-home="${id}"]`);
   }
@@ -264,31 +279,37 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
     if (!current) return this.homeControl(key === 'ArrowUp' ? 'search' : 'tv');
 
     const id = current.dataset['home'];
-    const progress = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('[data-shelf="progress"]'));
-    const channels = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('[data-shelf="channels"]'));
-
     if (id) {
       const neighbor = bentoNeighbors[id]?.[key];
       if (neighbor) return this.homeControl(neighbor);
-
-      if (key === 'ArrowDown') {
-        const shelf = progress.length ? progress : channels;
-        const position = id === 'tv' ? 0 : id === 'radio' ? .7 : 1;
-        return shelf[Math.round(position * (shelf.length - 1))];
-      }
-      return;
+      if (key !== 'ArrowDown') return;
     }
 
-    const onProgress = current.dataset['shelf'] === 'progress';
-    const shelf = onProgress ? progress : channels;
+    const shelfGroups = new Map<string, HTMLElement[]>();
+    this.host.nativeElement.querySelectorAll<HTMLElement>('[data-shelf]').forEach(control => {
+      const name = control.dataset['shelf']!;
+      const group = shelfGroups.get(name);
+      if (group) group.push(control);
+      else shelfGroups.set(name, [control]);
+    });
+    const shelves = Array.from(shelfGroups.values());
+
+    if (id) {
+      const shelf = shelves[0];
+      if (!shelf) return;
+      const position = id === 'tv' ? 0 : id === 'radio' ? .7 : 1;
+      return shelf[Math.round(position * (shelf.length - 1))];
+    }
+
+    const shelf = shelfGroups.get(current.dataset['shelf'] ?? '');
+    if (!shelf) return;
     const index = shelf.indexOf(current);
-    if (index < 0) return;
     if (key === 'ArrowLeft') return shelf[index - 1];
     if (key === 'ArrowRight') return shelf[index + 1];
 
     const position = index / Math.max(shelf.length - 1, 1);
-    const nextShelf = key === 'ArrowDown' ? (onProgress ? channels : []) : (onProgress ? [] : progress);
-    if (nextShelf.length) return nextShelf[Math.round(position * (nextShelf.length - 1))];
+    const nextShelf = shelves[shelves.indexOf(shelf) + (key === 'ArrowDown' ? 1 : -1)];
+    if (nextShelf) return nextShelf[Math.round(position * (nextShelf.length - 1))];
     if (key === 'ArrowUp') return this.homeControl(position < .55 ? 'tv' : position < .8 ? 'radio' : 'settings');
     return;
   }

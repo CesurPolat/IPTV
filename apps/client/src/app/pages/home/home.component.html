@@ -93,6 +93,27 @@
       </div>
     </section>
   }
+  @for (collection of collections; track collection.key; let cIdx = $index) {
+    <section [attr.aria-labelledby]="'collection-heading-' + cIdx">
+      <h2 [id]="'collection-heading-' + cIdx">{{ collection.title }}</h2>
+      <div class="shelf collection-shelf">
+        @for (title of collection.items; track title.url) {
+          <a class="collection-card" routerLink="/series" [queryParams]="{ url: title.url }"
+            [attr.data-shelf]="'collection-' + cIdx">
+            <img [src]="title.posterUrl || 'assets/poster.png'" alt="" loading="lazy" (error)="useFallbackPoster($event)">
+            <strong>{{ title.name }}</strong>
+            <span class="collection-meta">{{ title.episodeCount }} bölüm@if (title.isAdult) { · 18+ }</span>
+            @if (title.hasDublaj || title.hasAltyazi) {
+              <span class="collection-badges">
+                @if (title.hasDublaj) { <span class="pill">Dublaj</span> }
+                @if (title.hasAltyazi) { <span class="pill">Altyazı</span> }
+              </span>
+            }
+          </a>
+        }
+      </div>
+    </section>
+  }
 </div>
 
 <app-continue-actions

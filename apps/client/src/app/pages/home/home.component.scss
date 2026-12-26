@@ -33,14 +33,14 @@ a, button {
   text-decoration: none;
   -webkit-tap-highlight-color: transparent;
 }
-.search-trigger, .voice-trigger, .tile, .progress-card, .channel-chip {
+.search-trigger, .voice-trigger, .tile, .progress-card, .channel-chip, .collection-card {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: .9rem;
 }
 a:focus, button:focus { outline: 2.5px solid var(--focus-ring); outline-offset: 3px; box-shadow: 0 0 20px rgba(229, 9, 20, 0.35); }
 .tv-mode :is(a, button):focus { outline: 4px solid var(--focus-ring); outline-offset: 3px; }
-:where(.search-trigger, .voice-trigger, .tile, .progress-card, .channel-chip):is(:hover, :focus) { border-color: var(--focus-ring); }
+:where(.search-trigger, .voice-trigger, .tile, .progress-card, .channel-chip, .collection-card):is(:hover, :focus) { border-color: var(--focus-ring); }
 
 .search-row { gap: var(--gap); margin-bottom: var(--gap); }
 .search-trigger, .voice-trigger {
@@ -91,6 +91,26 @@ section h2 { margin-bottom: .65rem; }
 .progress-card strong, .channel-chip span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .channel-chip { display: flex; align-items: center; gap: .4rem; min-height: 3rem; padding: .5rem; }
 .channel-chip img, .channel-chip ng-icon { flex: none; width: 1.4rem; height: 1.4rem; object-fit: contain; }
+
+.collection-shelf {
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(8.5rem, 15vw, 13rem);
+  overflow-x: auto;
+  padding: .5rem;
+  scroll-padding-inline: .5rem;
+  scroll-snap-type: x proximity;
+}
+.collection-card {
+  display: grid;
+  align-content: start;
+  gap: .4rem;
+  padding: .5rem;
+  scroll-snap-align: start;
+}
+.collection-card img { width: 100%; aspect-ratio: 2 / 3; object-fit: cover; border-radius: .45rem; }
+.collection-card strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.collection-meta { color: var(--text-muted); font-size: .85rem; }
+.collection-badges { display: flex; flex-wrap: wrap; gap: .3rem; }
 
 .tv-mode { max-width: none; padding-inline: 5vw; padding-block: 5vh; font-size: 1.2rem; }
 .tv-mode :is(.tile p, .channel-chip) { font-size: 1rem; }

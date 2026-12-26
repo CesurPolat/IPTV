@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router, UrlTree, provideRouter } from '@angular/router';
 import { of } from 'rxjs';
 import { SeriesProgress, SeriesProgressService } from '../../services/series-progress.service';
-import { Channel, TvChannelsService } from '../../services/tv-channels.service';
+import { Channel, ShortizleTitle, TvChannelsService } from '../../services/tv-channels.service';
 import { HomeComponent } from './home.component';
 
 describe('HomeComponent', () => {
@@ -10,6 +10,7 @@ describe('HomeComponent', () => {
   let router: Router;
   let navigate: jasmine.Spy;
   let list: jasmine.Spy;
+  let getShortizleCollections: jasmine.Spy<TvChannelsService['getShortizleCollections']>;
 
   const channel: Channel = {
     id: 'channel', name: 'Kanal 1', category: 'TVChannel', source: '', poster: '', originalIndex: 7
@@ -17,11 +18,12 @@ describe('HomeComponent', () => {
 
   beforeEach(() => {
     list = jasmine.createSpy('list').and.returnValue([]);
+    getShortizleCollections = jasmine.createSpy('getShortizleCollections').and.resolveTo({ heading: '', collections: [] });
     TestBed.configureTestingModule({
       imports: [HomeComponent],
       providers: [
         provideRouter([]),
-        { provide: TvChannelsService, useValue: { loadChannels: () => of([channel]) } },
+        { provide: TvChannelsService, useValue: { loadChannels: () => of([channel]), getShortizleCollections } },
         { provide: SeriesProgressService, useValue: { list } }
       ]
     });
@@ -128,6 +130,52 @@ describe('HomeComponent', () => {
     expect(document.activeElement).toBe(fixture.nativeElement.querySelector('[data-shelf="channels"]'));
     press('ArrowUp');
     expectFocus('tv');
+  });
+
+  it('loads collection shelves below quick channels and opens a title with the D-pad', async () => {
+    const title: ShortizleTitle = {
+      id: '1', slug: 'ornek', name: 'Örnek Dizi', url: 'https://shortizle.com/icerik/ornek',
+      posterUrl: null, description: null, episodeCount: 12, hasDublaj: true, hasAltyazi: true, isAdult: true
+    };
+    const nextTitle = { ...title, id: '2', slug: 'yeni', name: 'Yeni Dizi', url: 'https://shortizle.com/icerik/yeni' };
+    getShortizleCollections.and.resolveTo({
+      heading: 'Koleksiyonlar',
+      collections: [
+        { key: 'popular', title: 'Popüler', items: [title, nextTitle] },
+        { key: 'empty', title: 'Boş Raf', items: [] },
+        { key: 'new', title: 'Yeni Diziler', items: [title, nextTitle] }
+      ]
+    });
+    render();
+    const view: HTMLElement = fixture.nativeElement;
+    press('ArrowDown');
+    expect(document.activeElement).toBe(view.querySelector('[data-shelf="channels"]'));
+    expect(view.querySelector('.collection-shelf')).toBeNull();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const shelves = Array.from(view.querySelectorAll<HTMLElement>('.collection-shelf'));
+    expect(shelves.map(shelf => shelf.previousElementSibling?.textContent?.trim())).toEqual(['Popüler', 'Yeni Diziler']);
+    const firstCards = shelves[0].querySelectorAll('.collection-card');
+    const secondCards = shelves[1].querySelectorAll('.collection-card');
+    expect(firstCards[0].textContent).toContain('12 bölüm · 18+');
+    expect(firstCards[0].textContent).toContain('Dublaj');
+    expect(firstCards[0].textContent).toContain('Altyazı');
+    expect(firstCards[0].querySelector('img')?.getAttribute('src')).toBe('assets/poster.png');
+
+    press('ArrowDown');
+    expect(document.activeElement).toBe(firstCards[0]);
+    press('ArrowRight');
+    expect(document.activeElement).toBe(firstCards[1]);
+    press('ArrowDown');
+    expect(document.activeElement).toBe(secondCards[1]);
+    press('ArrowUp');
+    expect(document.activeElement).toBe(firstCards[1]);
+    press('ArrowDown');
+    press('Enter');
+    const url = navigate.calls.mostRecent().args[0] as UrlTree;
+    expect(url.root.children['primary'].segments.map(segment => segment.path)).toEqual(['series']);
+    expect(url.queryParams).toEqual({ url: nextTitle.url });
   });
 
   it('opens Search with the slash shortcut', () => {

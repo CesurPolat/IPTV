@@ -2,10 +2,6 @@
   <div class="filter-heading" [class.collapsed]="!filtersExpanded">
     <div class="heading-left" (keydown)="handleCatalogToolbarKey($event)">
       <a class="home-back" routerLink="/home" aria-label="Ana sayfaya dön">← Ana</a>
-      <div class="catalog-switcher" role="group" aria-label="Dizi kataloğu">
-        <button type="button" [attr.aria-pressed]="archiveMode" (click)="switchCatalogMode(true)">Keşfet</button>
-        <button type="button" [attr.aria-pressed]="!archiveMode" (click)="switchCatalogMode(false)">Koleksiyonlar</button>
-      </div>
       <button #filterToggle class="filter-toggle" type="button" [attr.aria-expanded]="filtersExpanded" aria-controls="series-filters"
         (focus)="openFiltersOnFocus()" (pointerdown)="$event.preventDefault()" (click)="toggleFilters()">
         Filtreler <span aria-hidden="true">{{filtersExpanded ? '▴' : '▾'}}</span>
@@ -13,7 +9,7 @@
     </div>
     <p><kbd>↑ ↓ ← →</kbd> Gezin <kbd>Enter</kbd> Seç <kbd>Geri</kbd> Kapat</p>
   </div>
-  <div class="active-filters" *ngIf="archiveMode && !filtersExpanded" role="group" aria-label="Etkin filtreler">
+  <div class="active-filters" *ngIf="!filtersExpanded" role="group" aria-label="Etkin filtreler">
     <span *ngFor="let chip of archiveFilterChips">{{chip}}</span>
     <button *ngIf="hasActiveArchiveFilters" type="button" (click)="clearArchiveFilters()">Temizle</button>
   </div>
@@ -33,7 +29,7 @@
       [selectedValues]="[archiveQuery.view]" (selectionChange)="archiveQuery.view = $event[0] || 'grid'" />
     <div class="filter-actions">
       <button #filterControl class="apply-filters" type="submit" [disabled]="isLoading">Dizileri göster <span aria-hidden="true">→</span></button>
-      <button #filterControl class="reset-filters" type="button" (click)="resetArchive()" [disabled]="isLoading">Koleksiyonlara dön</button>
+      <button #filterControl class="reset-filters" type="button" (click)="clearArchiveFilters()" [disabled]="isLoading">Filtreleri temizle</button>
     </div>
   </form>
 </section>
@@ -62,29 +58,7 @@
   <p *ngIf="continueError" role="alert">{{continueError}}</p>
 </section>
 
-<section class="catalog-page" *ngIf="!seriesUrl && !archiveMode && !isLoading && !error && catalog">
-  <header><h1>{{catalog.heading}}</h1><p>Shortizle dizilerini keşfet</p></header>
-  <section class="collection" *ngFor="let collection of catalog.collections; let row = index">
-    <h2>{{collection.title}}</h2>
-    <div class="collection-items">
-      <a class="catalog-card" *ngFor="let title of collection.items; let col = index" #catalogCard
-         [routerLink]="['/series']" [queryParams]="{url: title.url}"
-         [class.active]="activeCollectionIndex === row && activeTitleIndex === col"
-         (focus)="activeCollectionIndex = row; activeTitleIndex = col">
-        <img *ngIf="title.posterUrl; else noPoster" [src]="title.posterUrl" [alt]="title.name" loading="lazy">
-        <ng-template #noPoster><div class="poster-placeholder">{{title.name}}</div></ng-template>
-        <div class="catalog-card-info">
-          <h3>{{title.name}}</h3>
-          <p>{{title.episodeCount}} bölüm <span *ngIf="title.isAdult"> · 18+</span></p>
-          <p class="languages"><span *ngIf="title.hasDublaj">Dublaj</span><span *ngIf="title.hasAltyazi">Altyazı</span></p>
-        </div>
-      </a>
-    </div>
-  </section>
-  <p *ngIf="!catalog.collections.length">Şu anda gösterilecek dizi bulunmuyor.</p>
-</section>
-
-<section class="catalog-page" *ngIf="!seriesUrl && archiveMode && !isLoading && !error && archiveResult">
+<section class="catalog-page" *ngIf="!seriesUrl && !isLoading && !error && archiveResult">
   <header><h1>Dizi arama</h1><p>{{archiveResult.total}} sonuç · {{archiveResult.items.length}} dizi gösteriliyor</p></header>
   <div class="archive-results" [class.list-view]="archiveQuery.view === 'list'">
     <a class="catalog-card" *ngFor="let title of archiveResult.items; let col = index" #catalogCard
@@ -184,7 +158,7 @@
 
 <div class="loading" *ngIf="isLoading">
   <div class="spinner"></div>
-  <p>{{seriesUrl ? 'Dizi detayları yükleniyor...' : archiveMode ? 'Diziler aranıyor...' : 'Koleksiyonlar yükleniyor...'}}</p>
+  <p>{{seriesUrl ? 'Dizi detayları yükleniyor...' : 'Diziler aranıyor...'}}</p>
 </div>
 
 <app-continue-actions

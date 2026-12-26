@@ -37,7 +37,6 @@
   gap: 0.6rem;
 }
 
-.catalog-switcher,
 .active-filters,
 .hero-actions,
 .episode-ranges {
@@ -47,14 +46,6 @@
   align-items: center;
 }
 
-.catalog-switcher {
-  gap: 0.15rem;
-  padding: 0.2rem;
-  background: rgba(0, 0, 0, 0.3);
-  border-radius: 12px;
-}
-
-.catalog-switcher button,
 .active-filters button,
 .active-filters span,
 .episode-ranges button,
@@ -67,7 +58,6 @@
   font: inherit;
 }
 
-.catalog-switcher button,
 .active-filters button,
 .episode-ranges button,
 .hero-actions button {
@@ -77,14 +67,6 @@
   &:focus { outline: 2.5px solid var(--focus-ring, #fff); outline-offset: 2px; box-shadow: 0 0 16px rgba(229, 9, 20, 0.3); }
 }
 
-.catalog-switcher button {
-  font-size: 0.85rem;
-  border-color: transparent;
-  background: transparent;
-  color: var(--text-muted, #a1a1aa);
-}
-
-.catalog-switcher button[aria-pressed="true"],
 .episode-ranges button[aria-pressed="true"] {
   color: #fff;
   background: rgba(229, 9, 20, 0.18);
@@ -191,7 +173,6 @@
     p { margin: 0.3rem 0 0; color: var(--text-muted, #a1a1aa); font-size: 0.9rem; }
   }
 
-  .collection { margin-bottom: 2rem; }
   h2 { margin: 0 0 0.8rem; font-size: 1.15rem; font-weight: 700; }
 }
 

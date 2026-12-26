@@ -7,7 +7,7 @@ import { TvChannelsService } from '../../services/tv-channels.service';
 import { NavigationService } from '../../services/navigation.service';
 import { SeriesProgressService } from '../../services/series-progress.service';
 
-describe('Shortizle collection screen', () => {
+describe('Shortizle archive and series detail', () => {
   let fixture: ComponentFixture<SeriesComponent>;
   let params: BehaviorSubject<Record<string, string>>;
   let service: jasmine.SpyObj<TvChannelsService>;
@@ -18,24 +18,21 @@ describe('Shortizle collection screen', () => {
     spyOn(window, 'IntersectionObserver').and.callFake(function(callback: IntersectionObserverCallback) {
       intersect = callback; return observer;
     });
-    params = new BehaviorSubject<Record<string, string>>({ collections: '1' });
-    service = jasmine.createSpyObj('TvChannelsService', ['getShortizleCollections', 'getSeriesDetails', 'getVideoUrl', 'searchShortizle']);
+    params = new BehaviorSubject<Record<string, string>>({});
+    service = jasmine.createSpyObj('TvChannelsService', ['getSeriesDetails', 'getVideoUrl', 'searchShortizle']);
     service.searchShortizle.and.resolveTo({ items: [], page: 1, lastPage: 1, perPage: 30, total: 0, options: { genres: [], platforms: [] } });
-    service.getShortizleCollections.and.resolveTo({ heading: 'Koleksiyonlar', collections: [{ key: 'popular', title: 'Popüler', items: [{
-      id: '1', slug: 'example', name: 'Example', url: 'https://shortizle.com/icerik/example', posterUrl: null,
-      description: null, episodeCount: 2, hasDublaj: true, hasAltyazi: true, isAdult: false
-    }] }] });
     await TestBed.configureTestingModule({ imports: [SeriesComponent, RouterTestingModule], providers: [
       { provide: TvChannelsService, useValue: service }, { provide: ActivatedRoute, useValue: { queryParams: params } }
     ] }).compileComponents();
     fixture = TestBed.createComponent(SeriesComponent);
   });
 
-  it('shows grouped titles on the explicit collections route', async () => {
+  it('opens an archive title with Enter even on a legacy collections URL', async () => {
+    params.next({ collections: '1' });
+    service.searchShortizle.and.resolveTo(page(1, ['example'], 1));
     fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
-    expect(fixture.nativeElement.textContent).toContain('Popüler');
-    expect(fixture.nativeElement.textContent).toContain('Example');
     const card = fixture.nativeElement.querySelector('.catalog-card');
+    expect(card.textContent).toContain('example');
     expect(card.getAttribute('href')).toContain('shortizle.com');
     const router = TestBed.inject(Router);
     spyOn(router, 'navigate').and.resolveTo(true);
@@ -44,16 +41,15 @@ describe('Shortizle collection screen', () => {
   });
 
   it('lists dubbed series by default while preserving an explicit All selection', async () => {
-    params.next({});
     fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
     expect(service.searchShortizle.calls.mostRecent().args[0].kind).toBe('dublaj');
-    expect(fixture.componentInstance.archiveMode).toBeTrue();
-    params.next({ archive: '1', kind: '' });
+    params.next({ kind: '' });
     await fixture.whenStable(); fixture.detectChanges();
     expect(service.searchShortizle.calls.mostRecent().args[0].kind).toBe('');
   });
 
   it('moves from filters to results and back using only arrows', async () => {
+    service.searchShortizle.and.resolveTo(page(1, ['example'], 1));
     fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
     fixture.nativeElement.querySelector('.filter-toggle').click(); fixture.detectChanges();
     const input = fixture.nativeElement.querySelector('input[name="q"]'); input.focus();
@@ -95,7 +91,6 @@ describe('Shortizle collection screen', () => {
   it('handles the Android back event even while loading or showing an error', () => {
     const navigation = TestBed.inject(NavigationService);
     spyOn(navigation, 'back');
-    fixture.componentInstance.archiveMode = true;
     fixture.componentInstance.isLoading = true;
     fixture.componentInstance.error = 'Unavailable';
     const event = new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true });
@@ -114,12 +109,12 @@ describe('Shortizle collection screen', () => {
     expect(navigation.back).not.toHaveBeenCalled();
   });
 
-  it('shows a retry action when collection loading fails', async () => {
-    service.getShortizleCollections.and.rejectWith(new Error('unavailable'));
+  it('shows a retry action when archive loading fails', async () => {
+    service.searchShortizle.and.rejectWith(new Error('unavailable'));
     fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
-    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Koleksiyonlar yüklenemedi');
+    expect(fixture.nativeElement.querySelector('[role="alert"]').textContent).toContain('Dizi araması yapılamadı');
     fixture.nativeElement.querySelector('[role="alert"] button').click();
-    expect(service.getShortizleCollections).toHaveBeenCalledTimes(2);
+    expect(service.searchShortizle).toHaveBeenCalledTimes(2);
   });
 
   it('restores URL filters and displays empty results without pagination buttons', async () => {
@@ -194,9 +189,9 @@ describe('Shortizle collection screen', () => {
     const component = fixture.componentInstance;
     component.archiveQuery = { q: 'selam', genres: ['aksiyon'], platform: 'reelshort', kind: 'dublaj', sort: 'popular', view: 'grid', page: 5 };
     component.searchArchive();
-    expect(router.navigate).toHaveBeenCalledWith(['/series'], { queryParams: { archive: '1', ...component.archiveQuery, page: 1 } });
+    expect(router.navigate).toHaveBeenCalledWith(['/series'], { queryParams: { ...component.archiveQuery, page: 1 } });
     component.searchArchive(2);
-    expect(router.navigate).toHaveBeenCalledWith(['/series'], { queryParams: { archive: '1', ...component.archiveQuery, page: 2 } });
+    expect(router.navigate).toHaveBeenCalledWith(['/series'], { queryParams: { ...component.archiveQuery, page: 2 } });
   });
 
   it('shows episodes and sends the resolved HLS URL to the player', async () => {
@@ -302,7 +297,7 @@ describe('Shortizle collection screen', () => {
     expect(view.querySelectorAll('.episode-card').length).toBe(25);
   });
 
-  it('switches catalog modes, toggles the filters and clears submitted filter chips', async () => {
+  it('toggles the filters and clears submitted filters from the form', async () => {
     const router = TestBed.inject(Router);
     spyOn(router, 'navigate').and.callFake(async (_commands, extras) => {
       params.next(extras?.queryParams ?? {});
@@ -310,22 +305,14 @@ describe('Shortizle collection screen', () => {
     });
     fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
     const view: HTMLElement = fixture.nativeElement;
-    const [discover, collections] = Array.from(view.querySelectorAll<HTMLButtonElement>('.catalog-switcher button'));
     const toggle = view.querySelector<HTMLButtonElement>('.filter-toggle')!;
     const form = view.querySelector<HTMLFormElement>('#series-filters')!;
 
-    discover.click();
-    await fixture.whenStable(); fixture.detectChanges();
-    expect(discover.getAttribute('aria-pressed')).toBe('true');
     expect(form.hidden).toBeTrue();
     toggle.click(); fixture.detectChanges();
     expect(form.hidden).toBeFalse();
     toggle.click(); fixture.detectChanges();
     expect(form.hidden).toBeTrue();
-    collections.click();
-    await fixture.whenStable(); fixture.detectChanges();
-    expect(collections.getAttribute('aria-pressed')).toBe('true');
-    expect(fixture.componentInstance.archiveMode).toBeFalse();
 
     service.searchShortizle.and.resolveTo({ ...page(1, []), options: {
       genres: [{ value: 'aksiyon', label: 'Aksiyon' }], platforms: [{ value: 'reelshort', label: 'ReelShort' }]
@@ -334,11 +321,15 @@ describe('Shortizle collection screen', () => {
     await fixture.whenStable(); fixture.detectChanges();
     const chips = Array.from(view.querySelectorAll('.active-filters span'), chip => chip.textContent);
     expect(chips).toEqual(['selam', 'Aksiyon', 'ReelShort', 'Altyazılı', 'En yeni']);
-    view.querySelector<HTMLButtonElement>('.active-filters button')!.click();
+    toggle.click(); fixture.detectChanges();
+    const reset = form.querySelector<HTMLButtonElement>('.reset-filters')!;
+    expect(reset.textContent).toContain('Filtreleri temizle');
+    reset.click();
     await fixture.whenStable(); fixture.detectChanges();
     expect(service.searchShortizle.calls.mostRecent().args[0]).toEqual({
       q: '', genres: [], platform: '', kind: 'dublaj', sort: 'popular', view: 'grid', page: 1
     });
+    toggle.click(); fixture.detectChanges();
     expect(view.querySelector('.active-filters button')).toBeNull();
   });
 

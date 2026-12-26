@@ -2,7 +2,7 @@ import { Component, OnInit, OnDestroy, HostListener, ViewChild, ViewChildren, Qu
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { TvChannelsService, DizipalSeriesDetail, DizipalSeason, DizipalEpisode, ShortizleCatalog, ShortizleSearchQuery, ShortizleSearchResult, ShortizleSearchOptions } from '../../services/tv-channels.service';
+import { TvChannelsService, DizipalSeriesDetail, DizipalSeason, DizipalEpisode, ShortizleSearchQuery, ShortizleSearchResult, ShortizleSearchOptions } from '../../services/tv-channels.service';
 import { NavigationService } from '../../services/navigation.service';
 import { Subscription } from 'rxjs';
 import { SeriesProgress, SeriesProgressService } from '../../services/series-progress.service';
@@ -54,8 +54,6 @@ export class SeriesComponent implements OnInit, OnDestroy {
   @ViewChildren(SeriesFilterComponent) filterMenus!: QueryList<SeriesFilterComponent>;
   @ViewChildren('resultsAction') resultsActions!: QueryList<ElementRef<HTMLButtonElement>>;
   private lastFilterIndex = 0;
-  catalog: ShortizleCatalog | null = null;
-  archiveMode = false;
   archiveResult: ShortizleSearchResult | null = null;
   archiveQuery: ShortizleSearchQuery = { ...DEFAULT_ARCHIVE_QUERY };
   filterOptions: ShortizleSearchOptions = { genres: [], platforms: [] };
@@ -64,7 +62,6 @@ export class SeriesComponent implements OnInit, OnDestroy {
   readonly viewOptions = [{value: 'grid', label: 'Izgara'}, {value: 'list', label: 'Liste'}];
   error = '';
   playbackError = '';
-  activeCollectionIndex = 0;
   activeTitleIndex = 0;
   private routeSubscription?: Subscription;
   private loadVersion = 0;
@@ -132,7 +129,6 @@ export class SeriesComponent implements OnInit, OnDestroy {
       this.seriesUrl = params['url'] || '';
       this.continueWatching = this.progress.list();
       this.continueError = '';
-      this.archiveMode = params['collections'] !== '1';
       this.seriesData = null;
       this.playbackError = '';
       this.seasons = [];
@@ -141,15 +137,12 @@ export class SeriesComponent implements OnInit, OnDestroy {
       this.filterMenus?.forEach(menu => { menu.isOpen = false; });
       if (this.seriesUrl) {
         this.fetchSeriesDetails();
-      } else if (this.archiveMode) {
+      } else {
         this.archiveQuery = { q: params['q'] || '', genres: params['genres'] ? [params['genres']].flat() : [],
           platform: params['platform'] || '', kind: params['kind'] ?? DEFAULT_ARCHIVE_QUERY.kind,
           sort: params['sort'] || DEFAULT_ARCHIVE_QUERY.sort, view: params['view'] || DEFAULT_ARCHIVE_QUERY.view,
           page: Number(params['page']) || 1 };
         this.fetchArchive();
-      } else {
-        this.archiveQuery = { ...DEFAULT_ARCHIVE_QUERY };
-        this.fetchCatalog();
       }
     });
   }
@@ -163,44 +156,18 @@ export class SeriesComponent implements OnInit, OnDestroy {
   }
 
   goBack() {
-    this.navService.back(this.seriesUrl || this.archiveMode ? '/series' : '/home');
+    this.navService.back('/series');
   }
 
-  async fetchCatalog() {
-    const version = ++this.loadVersion;
-    this.isLoading = true;
-    this.error = '';
-    try {
-      const catalog = await this.tvChannelsService.getShortizleCollections();
-      if (version !== this.loadVersion) return;
-      this.catalog = catalog;
-      this.filterOptions = catalog.options || this.filterOptions;
-      this.activeCollectionIndex = 0;
-      this.activeTitleIndex = 0;
-    } catch {
-      if (version === this.loadVersion) this.error = 'Koleksiyonlar yüklenemedi. Lütfen tekrar deneyin.';
-    } finally {
-      if (version === this.loadVersion) this.isLoading = false;
-    }
-  }
-
-  retry() { this.seriesUrl ? this.fetchSeriesDetails() : this.archiveMode ? this.fetchArchive() : this.fetchCatalog(); }
+  retry() { this.seriesUrl ? this.fetchSeriesDetails() : this.fetchArchive(); }
 
   searchArchive(page = 1) {
-    this.router.navigate(['/series'], { queryParams: { archive: '1', ...this.archiveQuery, page } });
-  }
-
-  resetArchive() { this.router.navigate(['/series'], { queryParams: { collections: '1' } }); }
-
-  switchCatalogMode(archive: boolean) {
-    if (archive === this.archiveMode) return;
-    this.filtersExpanded = false;
-    if (archive) this.searchArchive();
-    else this.resetArchive();
+    this.router.navigate(['/series'], { queryParams: { ...this.archiveQuery, page } });
   }
 
   clearArchiveFilters() {
-    this.router.navigate(['/series'], { queryParams: { archive: '1' } });
+    this.archiveQuery = { ...DEFAULT_ARCHIVE_QUERY };
+    this.router.navigate(['/series']);
   }
 
   get hasActiveArchiveFilters(): boolean {
@@ -239,7 +206,7 @@ export class SeriesComponent implements OnInit, OnDestroy {
       this.archiveResult = result;
       this.archiveEnded = result.items.length === 0;
       this.filterOptions = result.options;
-      this.activeTitleIndex = this.activeCollectionIndex = 0;
+      this.activeTitleIndex = 0;
     } catch {
       if (version === this.loadVersion) this.error = 'Dizi araması yapılamadı. Lütfen tekrar deneyin.';
     } finally { if (version === this.loadVersion) this.isLoading = false; }
@@ -250,7 +217,7 @@ export class SeriesComponent implements OnInit, OnDestroy {
   }
 
   async loadNextArchivePage() {
-    if (this.destroyed || this.seriesUrl || !this.archiveMode || this.isLoading || this.loadingMore || !this.hasMoreArchive || !this.loadedArchiveQuery) return;
+    if (this.destroyed || this.seriesUrl || this.isLoading || this.loadingMore || !this.hasMoreArchive || !this.loadedArchiveQuery) return;
     const version = this.loadVersion;
     const current = this.archiveResult!;
     const page = current.page + 1;
@@ -581,41 +548,40 @@ export class SeriesComponent implements OnInit, OnDestroy {
   }
 
   private handleCatalogKey(event: KeyboardEvent) {
-    const collections = this.archiveMode ? [{ items: this.archiveResult?.items || [] }] : this.catalog?.collections || [];
-    if (!collections.length) return;
-    if (!collections[this.activeCollectionIndex]?.items.length) return;
+    const items = this.archiveResult?.items;
+    if (!items?.length) return;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key)) event.preventDefault();
     switch (event.key) {
-      case 'ArrowRight': this.activeTitleIndex = Math.min(this.activeTitleIndex + 1, collections[this.activeCollectionIndex].items.length - 1); break;
+      case 'ArrowRight': this.activeTitleIndex = Math.min(this.activeTitleIndex + 1, items.length - 1); break;
       case 'ArrowLeft': this.activeTitleIndex = Math.max(0, this.activeTitleIndex - 1); break;
-      case 'ArrowDown':
-        if (this.archiveMode) {
-          if (this.loadMoreError && this.activeTitleIndex + this.archiveColumns() >= collections[0].items.length) {
+      case 'ArrowDown': {
+        const nextIndex = this.activeTitleIndex + this.archiveColumns();
+        if (nextIndex >= items.length) {
+          if (this.loadMoreError) {
             this.resultsActions?.first?.nativeElement.focus();
             return;
           }
-          if (this.activeTitleIndex + this.archiveColumns() >= collections[0].items.length && !this.loadMoreError)
-            void this.loadNextArchivePage();
-          this.activeTitleIndex = Math.min(this.activeTitleIndex + this.archiveColumns(), collections[0].items.length - 1);
+          void this.loadNextArchivePage();
         }
-        else this.activeCollectionIndex = Math.min(this.activeCollectionIndex + 1, collections.length - 1);
+        this.activeTitleIndex = Math.min(nextIndex, items.length - 1);
         break;
-      case 'ArrowUp':
-        if ((this.archiveMode && this.activeTitleIndex < this.archiveColumns()) || (!this.archiveMode && this.activeCollectionIndex === 0)) {
+      }
+      case 'ArrowUp': {
+        const columns = this.archiveColumns();
+        if (this.activeTitleIndex < columns) {
           if (this.continueCards?.first) this.continueCards.first.nativeElement.focus(); else this.focusFilter(this.lastFilterIndex); return;
         }
-        if (this.archiveMode) this.activeTitleIndex = Math.max(0, this.activeTitleIndex - this.archiveColumns());
-        else this.activeCollectionIndex = Math.max(0, this.activeCollectionIndex - 1);
+        this.activeTitleIndex -= columns;
         break;
+      }
       case 'Enter':
-        this.router.navigate(['/series'], { queryParams: { url: collections[this.activeCollectionIndex].items[this.activeTitleIndex].url } });
+        this.router.navigate(['/series'], { queryParams: { url: items[this.activeTitleIndex].url } });
         return;
       default: return;
     }
-    this.activeTitleIndex = Math.min(this.activeTitleIndex, collections[this.activeCollectionIndex].items.length - 1);
-    const offset = collections.slice(0, this.activeCollectionIndex).reduce((sum, row) => sum + row.items.length, 0);
-    this.catalogCards.toArray()[offset + this.activeTitleIndex]?.nativeElement.focus({ preventScroll: true });
-    this.catalogCards.toArray()[offset + this.activeTitleIndex]?.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    const card = this.catalogCards.get(this.activeTitleIndex)?.nativeElement;
+    card?.focus({ preventScroll: true });
+    card?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
   }
 
   private controls(): HTMLElement[] {
@@ -658,7 +624,9 @@ export class SeriesComponent implements OnInit, OnDestroy {
   handleCatalogToolbarKey(event: KeyboardEvent) {
     const current = (event.target as HTMLElement).closest<HTMLElement>('a, button');
     if (!current || event.defaultPrevented) return;
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'Enter') {
+      event.stopPropagation();
+    } else if (event.key === 'ArrowDown') {
       this.filterToggleDown(event);
     } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
       const controls = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('a, button'));
