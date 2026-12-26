@@ -1,5 +1,5 @@
 <div class="video-container" [class.controls-hidden]="!showControls">
-  <div class="video-wrapper">
+  <div class="video-wrapper" (click)="onVideoClick($event)">
     <video id="my-video" class="video-js vjs-default-skin" playsinline></video>
   </div>
 

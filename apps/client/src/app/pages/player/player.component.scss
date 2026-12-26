@@ -18,6 +18,10 @@
 .video-wrapper {
   position: absolute;
   inset: 0;
+  cursor: pointer;
+}
+.controls-hidden .video-wrapper {
+  cursor: none;
 }
 .player-chrome {
   transition:

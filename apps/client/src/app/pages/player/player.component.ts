@@ -398,6 +398,17 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     }
   }
 
+  onVideoClick(event: MouseEvent) {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (target?.closest('.player-chrome, button, input, select')) return;
+    if (this.editingSelector) {
+      this.editingSelector = null;
+      this.cdr.detectChanges();
+      return;
+    }
+    this.togglePlay();
+  }
+
   hideControls() {
     this.editingSelector = null;
     if (this.controlsTimeout) {
