@@ -581,7 +581,7 @@ export class SeriesComponent implements OnInit, OnDestroy {
     }
     const card = this.catalogCards.get(this.activeTitleIndex)?.nativeElement;
     card?.focus({ preventScroll: true });
-    card?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    card?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
   }
 
   private controls(): HTMLElement[] {
@@ -597,13 +597,14 @@ export class SeriesComponent implements OnInit, OnDestroy {
 
   private focusFilter(index: number) {
     if (!this.filtersExpanded) {
-      this.filterToggle?.nativeElement.focus();
-      this.filterToggle?.nativeElement.scrollIntoView({ block: 'nearest' });
+      this.filterToggle?.nativeElement.focus({ preventScroll: true });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
     const controls = this.controls();
     const target = controls[Math.min(index, controls.length - 1)];
-    target?.focus(); target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    target?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   openFiltersOnFocus() {

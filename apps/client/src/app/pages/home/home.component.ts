@@ -151,8 +151,14 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
 
     event.preventDefault();
     const next = this.nextControl(current, event.key as ArrowKey);
-    next?.focus({ preventScroll: true });
-    next?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+    if (!next) return;
+    next.focus({ preventScroll: true });
+    const homeId = next.dataset['home'];
+    if (homeId === 'search' || homeId === 'voice' || homeId === 'tv' || homeId === 'series') {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else {
+      next.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' });
+    }
   }
 
   @HostListener('window:blur')
