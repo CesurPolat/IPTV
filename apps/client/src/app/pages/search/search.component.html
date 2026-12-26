@@ -1,30 +1,52 @@
 <div class="search-page">
-  <div class="container">
-    <h2 class="search-title" *ngIf="query">"{{query}}" için arama sonuçları</h2>
-    
-    <div *ngIf="isLoading" class="loading">Aranıyor...</div>
-
-    <div *ngIf="!isLoading && results.length === 0" class="no-results">
-      Sonuç bulunamadı.
+  <form class="search-bar" role="search" #searchBar (ngSubmit)="submitSearch()">
+    <a class="search-action back" routerLink="/home">
+      <ng-icon name="matArrowBack" aria-hidden="true"></ng-icon>
+      Ana
+    </a>
+    <div class="search-box">
+      <ng-icon name="matSearch" aria-hidden="true"></ng-icon>
+      <input #searchField type="search" name="query" aria-label="Kanal, dizi veya film ara"
+        placeholder="Kanal, dizi veya film ara..." autocomplete="off" enterkeyhint="search"
+        [(ngModel)]="searchInput" (ngModelChange)="queueSearch()">
+      @if (searchInput) {
+        <button class="clear" type="button" aria-label="Aramayı temizle" (click)="clearSearch()">
+          <ng-icon name="matClose" aria-hidden="true"></ng-icon>
+        </button>
+      }
     </div>
+    <button class="search-action voice" type="button" aria-label="Sesli ara"
+      [attr.aria-disabled]="voiceSearch.listening()" (click)="startVoiceSearch()">
+      <ng-icon name="matMic" aria-hidden="true"></ng-icon>
+      <span>{{ voiceSearch.listening() ? 'Dinleniyor…' : 'Sesli Ara' }}</span>
+    </button>
+  </form>
 
-    <div class="results-grid" *ngIf="results.length > 0">
-      <div class="result-card" *ngFor="let item of results; let i = index" 
-           #resultCard
-           [class.active]="activeSection === 'results' && i === activeIndex"
-           [routerLink]="item.category === 'Series' ? ['/series'] : ['/player']" 
-           [queryParams]="{ url: item.source }">
-        <div class="image-wrapper">
-          <img [src]="item.poster" [alt]="item.name" onerror="this.src='assets/placeholder.jpg'">
-          <div class="overlay">
-            <span class="play-btn">▶</span>
+  @if (query) {
+    <h1>“{{ query }}” için arama sonuçları</h1>
+    @if (isLoading) {
+      <p class="search-status" role="status">Aranıyor...</p>
+    } @else if (results.length === 0) {
+      <p class="search-status" role="status">Sonuç bulunamadı.</p>
+    }
+  }
+
+  @if (results.length > 0) {
+    <div class="results-grid">
+      @for (item of results; track item) {
+        <a class="result-card" #resultCard
+          [routerLink]="item.category === 'Series' ? ['/series'] : ['/player']"
+          [queryParams]="{ url: item.source }">
+          <div class="image-wrapper">
+            <img [src]="item.poster || 'assets/poster.png'" alt="" loading="lazy" (error)="useFallbackPoster($event)">
+            <span class="overlay"><ng-icon name="matPlayArrow" aria-hidden="true"></ng-icon></span>
           </div>
-        </div>
-        <div class="card-info">
-          <h3>{{item.name}}</h3>
-          <p>{{item.category}}</p>
-        </div>
-      </div>
+          <div class="card-info">
+            <h2>{{ item.name }}</h2>
+            <span>{{ item.category }}</span>
+          </div>
+        </a>
+      }
     </div>
-  </div>
+  }
 </div>

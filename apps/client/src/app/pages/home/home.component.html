@@ -1,61 +1,104 @@
-<div class="home-container" [class.tv-mode]="isTvMode" [class.compact-mode]="isCompactViewport">
-    <div class="main-grid">
-        <div class="grid-item tv-card" 
-             [routerLink]="channels.length > 0 ? ['/tv', channels[0].originalIndex || 0] : null"
-             [class.active]="activeSection === 'main' && activeIndex === 0"
-             tabindex="0">
-            <div class="card-content">
-                <div class="icon-wrapper">
-                    <ng-icon name="matTv" class="card-icon"></ng-icon>
-                </div>
-                <h2>TV</h2>
-            </div>
-        </div>
+<div class="hub" [class.tv-mode]="tvMode">
+  <header class="top-bar">
+    <div class="brand"><span class="live-dot" aria-hidden="true"></span>IPTV <span class="pill">v{{ appVersion }}</span></div>
+    @if (tvMode) {
+      <div class="remote-status"><span>▲ Ara</span><time>{{ clock }}</time></div>
+    }
+  </header>
 
-        <div class="right-column">
-            <div class="grid-item radio-card"
-                 [routerLink]="['/radio']"
-                 [class.active]="activeSection === 'main' && activeIndex === 1"
-                 tabindex="0">
-                <div class="card-content">
-                    <div class="icon-wrapper">
-                        <ng-icon name="matRadio" class="card-icon"></ng-icon>
-                    </div>
-                    <h2>Radio</h2>
-                </div>
-            </div>
+  <div class="search-row">
+    <a class="search-trigger" routerLink="/search" data-home="search">
+      <ng-icon name="matSearch" aria-hidden="true"></ng-icon>
+      <span>Kanal, dizi veya film ara...</span>
+      @if (tvMode) {
+        <span class="tv-hint">OK · Aramayı Aç</span>
+      } @else {
+        <kbd aria-hidden="true">/</kbd>
+      }
+    </a>
+    <button type="button" class="voice-trigger" data-home="voice"
+      [attr.aria-disabled]="voiceSearch.listening()" (click)="startVoiceSearch()">
+      <ng-icon name="matMic" aria-hidden="true"></ng-icon>
+      <span>{{ voiceSearch.listening() ? 'Dinleniyor…' : 'Sesli Ara' }}</span>
+    </button>
+  </div>
 
-            <div class="grid-item movies-card"
-                 [routerLink]="['/series']"
-                 [class.active]="activeSection === 'main' && activeIndex === 2"
-                 tabindex="0">
-                <div class="card-content">
-                    <div class="icon-wrapper">
-                        <ng-icon name="matMovie" class="card-icon"></ng-icon>
-                    </div>
-                    <h2>Movies</h2>
-                </div>
-            </div>
+  <div class="bento">
+    <a class="tile hero" [routerLink]="['/tv', firstChannel?.originalIndex ?? 0]" data-home="tv">
+      <div class="hero-art" aria-hidden="true"><ng-icon name="matTv"></ng-icon></div>
+      <div class="hero-content">
+        <span class="live-label"><span class="live-dot" aria-hidden="true"></span> CANLI YAYIN · {{ channels.length }} KANAL</span>
+        <h1>Canlı TV</h1>
+        @if (firstChannel; as channel) {
+          <p>{{ channel.name }}@if (channel.currentShow) { <span> · {{ channel.currentShow }}</span> }</p>
+        }
+        <span class="watch">İzlemeye Başla <ng-icon name="matArrowForward" aria-hidden="true"></ng-icon></span>
+      </div>
+    </a>
 
-            <div class="grid-item settings-card"
-                 [routerLink]="['/settings']"
-                 [class.active]="activeSection === 'main' && activeIndex === 3"
-                 tabindex="0">
-                <div class="card-content">
-                    <div class="icon-wrapper">
-                        <ng-icon name="matSettings" class="card-icon"></ng-icon>
-                    </div>
-                    <h2>Settings</h2>
-                </div>
-            </div>
-        </div>
+    <div class="bento-side">
+      <a class="tile series" routerLink="/series" data-home="series">
+        <ng-icon name="matMovie" aria-hidden="true"></ng-icon>
+        <div><h2>Diziler &amp; Filmler</h2><p>Shortizle · Dizipal · Roketdizi</p></div>
+      </a>
+
+      <div class="bento-pair">
+        <a class="tile radio" routerLink="/radio" data-home="radio">
+          <ng-icon name="matRadio" aria-hidden="true"></ng-icon>
+          <h2>Radyo</h2>
+        </a>
+        <a class="tile settings" routerLink="/settings" data-home="settings">
+          <ng-icon name="matSettings" aria-hidden="true"></ng-icon>
+          <h2>Ayarlar</h2><span class="pill">v{{ appVersion }}</span>
+        </a>
+      </div>
     </div>
+  </div>
 
-    <div class="loading-overlay" *ngIf="isLoading">
-        <div class="spinner"></div>
-    </div>
+  @if (continueWatching.length > 0) {
+    <section aria-labelledby="continue-heading">
+      <h2 id="continue-heading">İzlemeye Devam Et</h2>
+      <div class="shelf progress-shelf">
+        @for (item of continueWatching; track item.series) {
+          <a class="progress-card" routerLink="/series" [queryParams]="{ url: item.series }" data-shelf="progress"
+            (click)="onContinueClick(item, $event)"
+            (pointerdown)="startContinueLongPress(item)"
+            (pointerup)="cancelContinueLongPress()"
+            (pointerleave)="cancelContinueLongPress()"
+            (pointercancel)="cancelContinueLongPress()"
+            (contextmenu)="openContinueMenu(item, $event)">
+            <img [src]="item.image || 'assets/poster.png'" alt="" loading="lazy" (error)="useFallbackPoster($event)">
+            <strong>{{ item.name }}</strong>
+            <span class="pill">S{{ item.season }} · B{{ item.episode }}</span>
+          </a>
+        }
+      </div>
+    </section>
+  }
 
-    <div class="version-badge">
-        v{{appVersion}}
-    </div>
+  @if (quickChannels.length > 0) {
+    <section aria-labelledby="channels-heading">
+      <h2 id="channels-heading">Hızlı Kanallar</h2>
+      <div class="shelf channels-shelf">
+        @for (ch of quickChannels; track ch; let i = $index) {
+          <a class="channel-chip" [routerLink]="['/tv', ch.originalIndex ?? i]" data-shelf="channels">
+            @if (ch.poster) {
+              <img [src]="ch.poster" alt="" loading="lazy" (error)="useFallbackPoster($event)">
+            } @else {
+              <ng-icon name="matTv" aria-hidden="true"></ng-icon>
+            }
+            <span>{{ ch.name }}</span>
+          </a>
+        }
+      </div>
+    </section>
+  }
 </div>
+
+<app-continue-actions
+  [item]="activeContinueMenu"
+  (resume)="resumeSeries($event)"
+  (openDetail)="openContinueSeries($event)"
+  (remove)="removeContinueWatching($event)"
+  (close)="activeContinueMenu = null">
+</app-continue-actions>

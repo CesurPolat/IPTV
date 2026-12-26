@@ -1,123 +1,136 @@
-<div class="settings-container">
-    <div class="settings-card">
-        <h1>Settings</h1>
-
-        <div class="setting-row" [class.active]="selectedSettingIndex === 0" data-setting-index="0"
-            (click)="toggleOnlyLiveSetting()">
-            <div class="setting-text">
-                <h2>Only Live</h2>
-                <p>Acikken TV yayinini kanal source linkinden canli olarak oynatir.</p>
-            </div>
-
-            <label class="switch" aria-label="Only Live ayari">
-                <input type="checkbox" [checked]="isOnlyLiveEnabled" (click)="$event.stopPropagation()"
-                    (change)="onOnlyLiveToggle($event)">
-                <span class="slider"></span>
-            </label>
-        </div>
-
-        <div class="setting-row" [class.active]="selectedSettingIndex === 1 && isOnlyLiveEnabled" data-setting-index="1"
-            [class.disabled]="!isOnlyLiveEnabled" (click)="toggleArchillectSetting()">
-            <div class="setting-text">
-                <h2>Archillect TV</h2>
-                <p>Only Live acikken aktif olur, kapaliyken otomatik kapanir.</p>
-            </div>
-
-            <label class="switch" aria-label="Archillect TV ayari">
-                <input type="checkbox" [checked]="isArchillectTvEnabled" [disabled]="!isOnlyLiveEnabled"
-                    (click)="$event.stopPropagation()" (change)="onArchillectToggle($event)">
-                <span class="slider"></span>
-            </label>
-        </div>
-
-        <div class="setting-row" [class.active]="selectedSettingIndex === 2" data-setting-index="2"
-            (click)="toggleAutoSwitchSetting()">
-            <div class="setting-text">
-                <h2>Kanal Seciminde Otomatik Gecis</h2>
-                <p>Kanal listesinde saga/sola gecince Enter beklemeden kanali degistir.</p>
-            </div>
-
-            <label class="switch" aria-label="Kanal seciminde otomatik gecis ayari">
-                <input type="checkbox" [checked]="isChannelAutoSwitchEnabled" (click)="$event.stopPropagation()"
-                    (change)="onAutoSwitchToggle($event)">
-                <span class="slider"></span>
-            </label>
-        </div>
-
-        <div class="setting-row" [class.active]="selectedSettingIndex === 3" data-setting-index="3"
-            (click)="onUpdateClick()">
-            <div class="setting-text">
-                <h2>Update</h2>
-                <p *ngIf="isCheckingUpdates">Guncellemeler kontrol ediliyor...</p>
-                <p *ngIf="!isCheckingUpdates && isUpdateAvailable">Uygulamayi guncellemek icin bu islemi baslat.</p>
-                <p *ngIf="!isCheckingUpdates && hasCheckedUpdates && !isUpdateAvailable">Yeni guncelleme mevcut degildir.</p>
-            </div>
-
-            <button *ngIf="isUpdateAvailable" class="action-button" type="button"
-                (click)="$event.stopPropagation(); onUpdateClick()">
-                Update
-            </button>
-        </div>
-
-        <div class="setting-row" [class.active]="selectedSettingIndex === 4" data-setting-index="4"
-            [class.disabled]="!isAndroidPlatform || isDownloadingLatestApk" (click)="onDownloadLatestApkClick()">
-            <div class="setting-text">
-                <h2>Latest APK</h2>
-                <p *ngIf="!isAndroidPlatform">Sadece Android cihazlarda indirilebilir.</p>
-                <p *ngIf="isAndroidPlatform && !isDownloadingLatestApk">Son APK dosyasini Downloads klasorune indir.</p>
-                <p *ngIf="isAndroidPlatform && isDownloadingLatestApk">APK indirme baslatiliyor...</p>
-            </div>
-
-            <button class="action-button" type="button" [disabled]="!isAndroidPlatform || isDownloadingLatestApk"
-                (click)="$event.stopPropagation(); onDownloadLatestApkClick()">
-                {{ isDownloadingLatestApk ? 'Indiriliyor...' : 'Latest APK Indir' }}
-            </button>
-        </div>
-
-        <div class="setting-row setting-row-stack" [class.active]="selectedSettingIndex === 5" data-setting-index="5"
-            (click)="toggleChannelFilterExpanded()">
-            <div class="setting-text">
-                <h2>TV Kanal Secimi</h2>
-                <p>Buradan kanallari include veya exclude listesine alabilirsin.</p>
-                <p class="setting-subtext">{{ channelFilterSummary }}</p>
-            </div>
-
-            <button class="action-button secondary-button" type="button"
-                (click)="$event.stopPropagation(); toggleChannelFilterExpanded()">
-                {{ isChannelFilterExpanded ? 'Gizle' : 'Yonet' }}
-            </button>
-        </div>
-
-        <div class="channel-filter-panel" *ngIf="isChannelFilterExpanded">
-            <div class="mode-selector" [class.active]="selectedSettingIndex === modeSelectionIndex"
-                [attr.data-setting-index]="modeSelectionIndex">
-                <button type="button" class="mode-button" [class.selected]="tvChannelFilterMode === 'all'"
-                    (click)="setTvChannelFilterMode('all')">
-                    Hepsi
-                </button>
-                <button type="button" class="mode-button" [class.selected]="tvChannelFilterMode === 'include'"
-                    (click)="setTvChannelFilterMode('include')">
-                    Include
-                </button>
-                <button type="button" class="mode-button" [class.selected]="tvChannelFilterMode === 'exclude'"
-                    (click)="setTvChannelFilterMode('exclude')">
-                    Exclude
-                </button>
-            </div>
-
-            <div class="channel-selection-list">
-                <button type="button" class="channel-selection-item"
-                    *ngFor="let channel of availableTvChannels; let i = index"
-                    [attr.data-setting-index]="channelListStartIndex + i"
-                    [class.active]="isChannelIndexSelected(i)"
-                    [class.selected]="isTvChannelSelected(channel)"
-                    (click)="toggleTvChannelSelection(channel)">
-                    <span class="channel-name">{{ channel.name }}</span>
-                    <span class="channel-state">
-                        {{ isTvChannelSelected(channel) ? 'Secili' : 'Sec' }}
-                    </span>
-                </button>
-            </div>
-        </div>
+<div class="settings-shell" [class.tv-mode]="tvMode">
+  <header class="top-bar">
+    <a class="back-btn" routerLink="/home" aria-label="Ana sayfaya dön">
+      <ng-icon name="matArrowBack" aria-hidden="true"></ng-icon>
+      <span>Ana</span>
+    </a>
+    <div class="title-wrap">
+      <h1>Ayarlar</h1>
+      <span class="pill">v{{ appVersion }}</span>
     </div>
+    <span class="remote-hint" *ngIf="tvMode">▲▼ Gezin · OK Değiştir · Geri</span>
+  </header>
+
+  <div class="settings-groups">
+    <section class="group" aria-labelledby="group-playback">
+      <h2 id="group-playback" class="group-title">
+        <ng-icon name="matTv" aria-hidden="true"></ng-icon>
+        Yayın &amp; Kumanda
+      </h2>
+
+      <div class="setting-row" [class.active]="selectedSettingIndex === 0" data-setting-index="0"
+        (click)="toggleOnlyLiveSetting()">
+        <div class="setting-text">
+          <h3>Sadece Canlı Yayın</h3>
+          <p>Açıkken TV yayınını kanalın canlı kaynağından doğrudan oynatır.</p>
+        </div>
+        <label class="switch" aria-label="Sadece Canlı Yayın ayarı">
+          <input type="checkbox" [checked]="isOnlyLiveEnabled" (click)="$event.stopPropagation()"
+            (change)="onOnlyLiveToggle($event)">
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="setting-row" [class.active]="selectedSettingIndex === 1 && isOnlyLiveEnabled" data-setting-index="1"
+        [class.disabled]="!isOnlyLiveEnabled" (click)="toggleArchillectSetting()">
+        <div class="setting-text">
+          <h3>Archillect TV</h3>
+          <p>Sadece Canlı Yayın açıkken reklam aralarında aktif olur, kapalıyken otomatik kapanır.</p>
+        </div>
+        <label class="switch" aria-label="Archillect TV ayarı">
+          <input type="checkbox" [checked]="isArchillectTvEnabled" [disabled]="!isOnlyLiveEnabled"
+            (click)="$event.stopPropagation()" (change)="onArchillectToggle($event)">
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="setting-row" [class.active]="selectedSettingIndex === 2" data-setting-index="2"
+        (click)="toggleAutoSwitchSetting()">
+        <div class="setting-text">
+          <h3>Otomatik Kanal Geçişi</h3>
+          <p>Kanal listesinde sağa/sola geçince Enter beklemeden kanalı değiştirir.</p>
+        </div>
+        <label class="switch" aria-label="Otomatik Kanal Geçişi ayarı">
+          <input type="checkbox" [checked]="isChannelAutoSwitchEnabled" (click)="$event.stopPropagation()"
+            (change)="onAutoSwitchToggle($event)">
+          <span class="slider"></span>
+        </label>
+      </div>
+    </section>
+
+    <section class="group" aria-labelledby="group-app">
+      <h2 id="group-app" class="group-title">
+        <ng-icon name="matTune" aria-hidden="true"></ng-icon>
+        Uygulama &amp; Kanallar
+      </h2>
+
+      <div class="setting-row" [class.active]="selectedSettingIndex === 3" data-setting-index="3"
+        (click)="onUpdateClick()">
+        <div class="setting-text">
+          <h3>Uygulama Güncellemesi</h3>
+          <p *ngIf="isCheckingUpdates">Güncellemeler kontrol ediliyor...</p>
+          <p *ngIf="!isCheckingUpdates && isUpdateAvailable">Yeni sürüm hazır, güncellemek için başlatın.</p>
+          <p *ngIf="!isCheckingUpdates && hasCheckedUpdates && !isUpdateAvailable">Uygulama güncel (v{{ appVersion }}).</p>
+          <p *ngIf="!isCheckingUpdates && !hasCheckedUpdates">Yeni sürüm kontrolü yapın.</p>
+        </div>
+        <button class="action-btn" [class.primary]="isUpdateAvailable" type="button" [disabled]="isCheckingUpdates"
+          (click)="$event.stopPropagation(); onUpdateClick()">
+          <ng-icon name="matSystemUpdateAlt" aria-hidden="true"></ng-icon>
+          <span>{{ isCheckingUpdates ? 'Kontrol...' : (isUpdateAvailable ? 'Güncelle' : 'Kontrol Et') }}</span>
+        </button>
+      </div>
+
+      <div class="setting-row" [class.active]="selectedSettingIndex === 4" data-setting-index="4"
+        [class.disabled]="!isAndroidPlatform || isDownloadingLatestApk" (click)="onDownloadLatestApkClick()">
+        <div class="setting-text">
+          <h3>Android APK</h3>
+          <p *ngIf="!isAndroidPlatform">Sadece Android cihazlarda indirilebilir.</p>
+          <p *ngIf="isAndroidPlatform && !isDownloadingLatestApk">En güncel APK paketini İndirilenler klasörüne indir.</p>
+          <p *ngIf="isAndroidPlatform && isDownloadingLatestApk">APK indirme başlatılıyor...</p>
+        </div>
+        <button class="action-btn" [class.primary]="isAndroidPlatform && !isDownloadingLatestApk" type="button"
+          [disabled]="!isAndroidPlatform || isDownloadingLatestApk"
+          (click)="$event.stopPropagation(); onDownloadLatestApkClick()">
+          <ng-icon name="matDownload" aria-hidden="true"></ng-icon>
+          <span>{{ isDownloadingLatestApk ? 'İndiriliyor...' : 'APK İndir' }}</span>
+        </button>
+      </div>
+
+      <div class="setting-row" [class.active]="selectedSettingIndex === 5" data-setting-index="5"
+        (click)="toggleChannelFilterExpanded()">
+        <div class="setting-text">
+          <h3>TV Kanal Filtresi</h3>
+          <p>Kanalları dahil etme (Include) veya gizleme (Exclude) listesine al.</p>
+          <p class="subtext">{{ channelFilterSummary }}</p>
+        </div>
+        <button class="action-btn" type="button" (click)="$event.stopPropagation(); toggleChannelFilterExpanded()">
+          {{ isChannelFilterExpanded ? 'Gizle' : 'Yönet' }}
+        </button>
+      </div>
+
+      <div class="filter-panel" *ngIf="isChannelFilterExpanded">
+        <div class="mode-selector" [class.active]="selectedSettingIndex === modeSelectionIndex"
+          [attr.data-setting-index]="modeSelectionIndex">
+          <button type="button" class="mode-btn" [class.selected]="tvChannelFilterMode === 'all'"
+            (click)="setTvChannelFilterMode('all')">Hepsi</button>
+          <button type="button" class="mode-btn" [class.selected]="tvChannelFilterMode === 'include'"
+            (click)="setTvChannelFilterMode('include')">Include</button>
+          <button type="button" class="mode-btn" [class.selected]="tvChannelFilterMode === 'exclude'"
+            (click)="setTvChannelFilterMode('exclude')">Exclude</button>
+        </div>
+
+        <div class="channel-grid">
+          <button type="button" class="channel-item"
+            *ngFor="let channel of availableTvChannels; let i = index"
+            [attr.data-setting-index]="channelListStartIndex + i"
+            [class.active]="isChannelIndexSelected(i)"
+            [class.selected]="isTvChannelSelected(channel)"
+            (click)="toggleTvChannelSelection(channel)">
+            <span class="channel-name">{{ channel.name }}</span>
+            <span class="channel-badge">{{ isTvChannelSelected(channel) ? 'Seçili' : 'Seç' }}</span>
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
 </div>

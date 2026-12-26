@@ -1,274 +1,295 @@
-import { Component, OnInit, HostListener, ViewChild, ElementRef, OnDestroy, AfterViewInit, ViewChildren, QueryList, NgZone } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { RouterLink, Router } from '@angular/router';
-import { FormsModule } from '@angular/forms';
+import { AfterViewInit, Component, DestroyRef, ElementRef, HostListener, OnDestroy, OnInit, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Router, RouterLink } from '@angular/router';
 import { NgIconComponent, provideIcons } from '@ng-icons/core';
-import { matTv, matRadio, matMovie, matSettings } from '@ng-icons/material-icons/baseline';
+import { matArrowForward, matMic, matMovie, matRadio, matSearch, matSettings, matTv } from '@ng-icons/material-icons/baseline';
 import { environment } from '../../../environments/environment';
+import { NotificationService } from '../../services/notification.service';
+import { SeriesProgress, SeriesProgressService } from '../../services/series-progress.service';
 import { Channel, TvChannelsService } from '../../services/tv-channels.service';
-import { NavigationService } from '../../services/navigation.service';
+import { isTvMode } from '../../services/tv-mode';
+import { VoiceSearchService } from '../../services/voice-search.service';
+import { ContinueActionsComponent } from '../../components/continue-actions/continue-actions.component';
+
+type ArrowKey = 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
+
+const bentoNeighbors: Record<string, Partial<Record<ArrowKey, string>>> = {
+  search: { ArrowRight: 'voice', ArrowDown: 'tv' },
+  voice: { ArrowLeft: 'search', ArrowDown: 'series' },
+  tv: { ArrowUp: 'search', ArrowRight: 'series' },
+  series: { ArrowUp: 'search', ArrowLeft: 'tv', ArrowDown: 'radio' },
+  radio: { ArrowUp: 'series', ArrowLeft: 'tv', ArrowRight: 'settings' },
+  settings: { ArrowUp: 'series', ArrowLeft: 'radio' }
+};
 
 @Component({
-    selector: 'app-home',
-    standalone: true,
-    imports: [CommonModule, RouterLink, FormsModule, NgIconComponent],
-    providers: [provideIcons({ matTv, matRadio, matMovie, matSettings })],
-    templateUrl: './home.component.html',
-    styleUrl: './home.component.scss'
+  selector: 'app-home',
+  standalone: true,
+  imports: [RouterLink, NgIconComponent, ContinueActionsComponent],
+  providers: [
+    VoiceSearchService,
+    provideIcons({ matArrowForward, matMic, matMovie, matRadio, matSearch, matSettings, matTv })
+  ],
+  templateUrl: './home.component.html',
+  styleUrl: './home.component.scss'
 })
-export class HomeComponent implements OnInit, OnDestroy, AfterViewInit {
+export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly router = inject(Router);
+  private readonly channelsService = inject(TvChannelsService);
+  private readonly progressService = inject(SeriesProgressService);
+  private readonly notifications = inject(NotificationService);
+  private readonly destroyRef = inject(DestroyRef);
+  readonly voiceSearch = inject(VoiceSearchService);
+  readonly appVersion = environment.version;
 
-    @ViewChildren('channelCard') channelCards!: QueryList<ElementRef>;
+  channels: Channel[] = [];
+  quickChannels: Channel[] = [];
+  continueWatching: SeriesProgress[] = [];
+  activeContinueMenu: SeriesProgress | null = null;
+  tvMode = false;
+  clock = '';
+  private clockTimer?: number;
+  private longPressTimer?: number;
+  private suppressNextContinueClick = false;
+  private keyboardLongPressItem: SeriesProgress | null = null;
+  private keyboardLongPressTriggered = false;
 
-    allChannels: Channel[] = [];
-    allSeries: Channel[] = [];
-    channels: Channel[] = [];
-    series: Channel[] = [];
-    isLoading = true;
-    activeIndex = 0;
-    activeSection: 'main' = 'main';
-    isTvMode = false;
-    isCompactViewport = false;
-    appVersion = environment.version;
+  get firstChannel(): Channel | undefined {
+    return this.channels[0];
+  }
 
-    searchQuery = '';
-    isListening = false;
-    private searchTimeout?: any;
+  ngOnInit(): void {
+    this.updateTvMode();
+    this.continueWatching = this.progressService.list().slice(0, 6);
+    this.channelsService.loadChannels().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: channels => {
+        this.channels = channels.filter(channel => channel.category === 'TVChannel');
+        this.quickChannels = this.channels.slice(0, 8);
+      },
+      error: () => this.notifications.showError('Canlı TV kanalları yüklenemedi.')
+    });
+  }
 
-    constructor(
-        private tvChannelsService: TvChannelsService,
-        private router: Router,
-        private ngZone: NgZone,
-        private navService: NavigationService
-    ) { }
+  ngAfterViewInit(): void {
+    this.homeControl('tv')?.focus({ preventScroll: true });
+  }
 
-    ngOnInit() {
-        this.isTvMode = this.detectTvMode();
-        this.isCompactViewport = this.detectCompactViewport();
+  ngOnDestroy(): void {
+    window.clearInterval(this.clockTimer);
+    window.clearTimeout(this.longPressTimer);
+  }
 
-        console.log('[Home] document location:', document.location.toString());
+  @HostListener('window:resize')
+  updateTvMode(): void {
+    this.tvMode = isTvMode();
+    if (this.tvMode && this.clockTimer === undefined) {
+      const format = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit', hour12: false });
+      const updateClock = () => { this.clock = format.format(new Date()); };
+      updateClock();
+      this.clockTimer = window.setInterval(updateClock, 1000);
+    } else if (!this.tvMode && this.clockTimer !== undefined) {
+      window.clearInterval(this.clockTimer);
+      this.clockTimer = undefined;
+    }
+  }
 
-        console.log('[Home] Kanal listesi yükleniyor...');
-        this.tvChannelsService.loadChannels().subscribe((data: Channel[]) => {
-            const tvChannels = data
-                .filter(item => item.category === 'TVChannel')
-                .map((item, index) => ({ ...item, originalIndex: index }));
-            this.allChannels = tvChannels;
-            this.allSeries = data.filter(item => item.category === 'Series');
-            this.channels = [...this.allChannels];
-            this.series = [...this.allSeries];
-            this.isLoading = false;
+  @HostListener('window:keydown', ['$event'])
+  handleKey(event: KeyboardEvent): void {
+    if (this.activeContinueMenu) return;
+    if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
 
-            console.log(`[Home] Veriler yüklendi: ${this.channels.length} kanal, ${this.series.length} dizi bulundu.`);
+    const active = document.activeElement as HTMLElement | null;
+    const current = active && this.host.nativeElement.contains(active) ? active : undefined;
+    if (active?.isContentEditable || active?.matches('input, textarea, select')) return;
 
-            // Wait for view to render
-            setTimeout(() => {
-                this.activeIndex = 0;
-                this.scrollToActive();
-            });
-        });
-
-
+    if (event.key === '/') {
+      event.preventDefault();
+      void this.router.navigate(['/search']);
+      return;
+    }
+    if (event.key !== ' ' && /^[^\p{C}]$/u.test(event.key)) {
+      event.preventDefault();
+      this.openSearch(event.key);
+      return;
     }
 
-    ngAfterViewInit() {
+    if (event.key === 'ContextMenu' && current?.dataset['shelf'] === 'progress') {
+      const idx = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('[data-shelf="progress"]')).indexOf(current);
+      const item = this.continueWatching[idx];
+      if (item) {
+        this.openContinueMenu(item, event);
+        return;
+      }
     }
 
-    @HostListener('window:resize')
-    onResize() {
-        this.isTvMode = this.detectTvMode();
-        this.isCompactViewport = this.detectCompactViewport();
+    if ((event.key === 'Enter' || event.key === ' ') && current?.dataset['shelf'] === 'progress') {
+      event.preventDefault();
+      if (event.repeat) return;
+      const idx = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('[data-shelf="progress"]')).indexOf(current);
+      const item = this.continueWatching[idx];
+      if (item) {
+        this.keyboardLongPressItem = item;
+        this.keyboardLongPressTriggered = false;
+        this.startContinueLongPress(item);
+      }
+      return;
     }
 
-    private detectTvMode(): boolean {
-        const ua = navigator.userAgent.toLowerCase();
-        const tvUserAgent = /(smart-tv|smarttv|hbbtv|appletv|googletv|android tv|aftb|aftm|afts|aftt|dtv|netcast|viera|tizen|web0s|webos|bravia)/.test(ua);
-        const largestEdge = Math.max(window.innerWidth, window.innerHeight);
-        const smallestEdge = Math.min(window.innerWidth, window.innerHeight);
-        const isLargeLandscape = largestEdge >= 1280 && smallestEdge >= 720;
-        const isAndroid = ua.includes('android');
-        const hasTouch = (navigator.maxTouchPoints || 0) > 0;
-
-        return tvUserAgent || (isAndroid && isLargeLandscape && !hasTouch);
+    if (event.key === 'Enter' && current?.matches('[data-home], [data-shelf]')) {
+      event.preventDefault();
+      current.click();
+      return;
     }
 
-    private detectCompactViewport(): boolean {
-        const width = window.innerWidth;
-        const height = window.innerHeight;
+    if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    if (active && active !== document.body && !current) return;
 
-        // Keep desktop at normal zoom unchanged; compact only when effective viewport gets tight.
-        return width <= 1280 || height <= 760;
+    event.preventDefault();
+    const next = this.nextControl(current, event.key as ArrowKey);
+    next?.focus({ preventScroll: true });
+    next?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+  }
+
+  @HostListener('window:blur')
+  onWindowBlur(): void {
+    this.cancelContinueLongPress();
+    this.keyboardLongPressItem = null;
+    this.keyboardLongPressTriggered = false;
+  }
+
+  @HostListener('window:keyup', ['$event'])
+  handleKeyUp(event: KeyboardEvent): void {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    if (!this.keyboardLongPressItem) return;
+    event.preventDefault();
+    const item = this.keyboardLongPressItem;
+    const triggered = this.keyboardLongPressTriggered;
+    this.cancelContinueLongPress();
+    this.keyboardLongPressItem = null;
+    this.keyboardLongPressTriggered = false;
+    if (!triggered) {
+      this.openContinueSeries(item);
     }
+  }
 
-    @HostListener('window:keydown', ['$event'])
-    handleKeyboardEvent(event: KeyboardEvent) {
-        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(event.key)) {
-            event.preventDefault();
+  startVoiceSearch(): void {
+    this.voiceSearch.start(transcript => this.openSearch(transcript));
+  }
+
+  onContinueClick(item: SeriesProgress, event: Event): void {
+    if (this.suppressNextContinueClick) {
+      event.preventDefault();
+      this.suppressNextContinueClick = false;
+      return;
+    }
+    void item;
+  }
+
+  startContinueLongPress(item: SeriesProgress): void {
+    this.cancelContinueLongPress();
+    this.longPressTimer = window.setTimeout(() => {
+      this.suppressNextContinueClick = true;
+      this.keyboardLongPressTriggered = true;
+      this.activeContinueMenu = item;
+    }, 450);
+  }
+
+  cancelContinueLongPress(): void {
+    window.clearTimeout(this.longPressTimer);
+    this.longPressTimer = undefined;
+  }
+
+  openContinueMenu(item: SeriesProgress, event?: Event): void {
+    event?.preventDefault();
+    event?.stopPropagation();
+    this.cancelContinueLongPress();
+    this.activeContinueMenu = item;
+  }
+
+  openContinueSeries(item: SeriesProgress): void {
+    this.activeContinueMenu = null;
+    void this.router.navigate(['/series'], { queryParams: { url: item.series } });
+  }
+
+  async resumeSeries(item: SeriesProgress): Promise<void> {
+    this.activeContinueMenu = null;
+    try {
+      const detail = await this.channelsService.getSeriesDetails(item.series);
+      const seasons = detail ? (Array.isArray(detail.containsSeason) ? detail.containsSeason : detail.containsSeason ? [detail.containsSeason] : []) : [];
+      const season = seasons.find(s => s.seasonNumber === item.season);
+      const episodes = season ? (Array.isArray(season.episode) ? season.episode : season.episode ? [season.episode] : []) : [];
+      const episode = episodes.find(e => e.episodeNumber === item.episode);
+      if (!episode?.url) throw new Error('Kayıtlı bölüm bulunamadı.');
+      let url = await this.channelsService.getVideoUrl(episode.url);
+      if (item.source && Number.isSafeInteger(item.source) && item.source > 0) {
+        url = await this.channelsService.getAlternativeSource(url, item.source);
+      }
+      await this.router.navigate(['/player'], {
+        queryParams: {
+          url,
+          series: item.series,
+          season: item.season,
+          episode: item.episode,
+          seriesName: detail?.name || item.name,
+          seriesImage: detail?.image || item.image,
+          ...(item.source ? { manualSource: '1', selectedSource: item.source } : {})
         }
+      });
+    } catch (error) {
+      this.notifications.showError(error instanceof Error ? error.message : 'Bölüm açılamadı.');
+    }
+  }
 
-        switch (event.key) {
-            case 'ArrowRight':
-                if (this.activeIndex === 0) {
-                    this.activeIndex = 1;
-                }
-                break;
-            case 'ArrowLeft':
-                if (this.activeIndex >= 1 && this.activeIndex <= 3) {
-                    this.activeIndex = 0;
-                }
-                break;
-            case 'ArrowDown':
-                if (this.activeIndex === 1) {
-                    this.activeIndex = 2;
-                } else if (this.activeIndex === 2) {
-                    this.activeIndex = 3;
-                }
-                break;
-            case 'ArrowUp':
-                if (this.activeIndex === 2) {
-                    this.activeIndex = 1;
-                } else if (this.activeIndex === 3) {
-                    this.activeIndex = 2;
-                }
-                break;
-            case 'Enter':
-                this.ngZone.run(() => {
-                    if (this.activeIndex === 0) {
-                        if (this.channels && this.channels.length > 0) {
-                            this.router.navigate(['/tv', this.channels[0].originalIndex || 0]);
-                        }
-                    }
-                    if (this.activeIndex === 1) this.router.navigate(['/radio']);
-                    if (this.activeIndex === 2) this.router.navigate(['/series']);
-                    if (this.activeIndex === 3) this.router.navigate(['/settings']);
-                });
-                break;
-        }
+  removeContinueWatching(item: SeriesProgress): void {
+    this.activeContinueMenu = null;
+    this.progressService.remove(item.series);
+    this.continueWatching = this.progressService.list().slice(0, 6);
+  }
+
+  useFallbackPoster(event: Event): void {
+    const image = event.target as HTMLImageElement;
+    if (image.getAttribute('src') !== 'assets/poster.png') image.src = 'assets/poster.png';
+  }
+
+  private openSearch(query: string): void {
+    void this.router.navigate(['/search'], { queryParams: { q: query } });
+  }
+
+  private homeControl(id: string): HTMLElement | null {
+    return this.host.nativeElement.querySelector<HTMLElement>(`[data-home="${id}"]`);
+  }
+
+  private nextControl(current: HTMLElement | undefined, key: ArrowKey): HTMLElement | null | undefined {
+    if (!current) return this.homeControl(key === 'ArrowUp' ? 'search' : 'tv');
+
+    const id = current.dataset['home'];
+    const progress = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('[data-shelf="progress"]'));
+    const channels = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('[data-shelf="channels"]'));
+
+    if (id) {
+      const neighbor = bentoNeighbors[id]?.[key];
+      if (neighbor) return this.homeControl(neighbor);
+
+      if (key === 'ArrowDown') {
+        const shelf = progress.length ? progress : channels;
+        const position = id === 'tv' ? 0 : id === 'radio' ? .7 : 1;
+        return shelf[Math.round(position * (shelf.length - 1))];
+      }
+      return;
     }
 
-    scrollToActive() {
-    }
+    const onProgress = current.dataset['shelf'] === 'progress';
+    const shelf = onProgress ? progress : channels;
+    const index = shelf.indexOf(current);
+    if (index < 0) return;
+    if (key === 'ArrowLeft') return shelf[index - 1];
+    if (key === 'ArrowRight') return shelf[index + 1];
 
-    filterResults() {
-        const query = this.searchQuery.toLowerCase().trim();
-        
-        // Yerel filtreleme (hızlı sonuç için)
-        if (!query) {
-            this.channels = [...this.allChannels];
-            this.series = [...this.allSeries];
-            this.activeIndex = 0;
-            /* this.channelIndex = 0;
-            this.seriesIndex = 0;
-            this.activeSection = 'channels'; */
-            this.scrollToActive();
-            return;
-        }
-
-        this.channels = this.allChannels.filter(c =>
-            c.name.toLowerCase().includes(query) ||
-            (c.currentShow && c.currentShow.toLowerCase().includes(query))
-        );
-        this.series = this.allSeries.filter(s =>
-            s.name.toLowerCase().includes(query)
-        );
-
-        // API araması (debounced)
-        if (this.searchTimeout) clearTimeout(this.searchTimeout);
-        this.searchTimeout = setTimeout(async () => {
-            if (query.length >= 2) {
-                const apiResults = await this.tvChannelsService.searchContent(query);
-                if (apiResults && apiResults.length > 0) {
-                    this.ngZone.run(() => {
-                        // API'den gelen sonuçları seriler listesine ekle (veya ayrı bir grupta göster)
-                        // Mevcut sonuçlarla birleştiriyoruz, mükerrerleri engelliyoruz
-                        apiResults.forEach(apiItem => {
-                            if (!this.series.find(s => s.name === apiItem.name)) {
-                                this.series.push(apiItem);
-                            }
-                        });
-                        this.activeIndex = 0;
-                        /* this.channelIndex = 0;
-                        this.seriesIndex = 0;
-                        this.activeSection = this.channels.length > 0 ? 'channels' : 'series'; */
-                        this.scrollToActive();
-                    });
-                }
-            }
-        }, 500);
-
-        this.activeIndex = 0;
-        /* this.channelIndex = 0;
-        this.seriesIndex = 0;
-        this.activeSection = this.channels.length > 0 ? 'channels' : (this.series.length > 0 ? 'series' : 'channels'); */
-        this.scrollToActive();
-    }
-
-    startSpeechRecognition() {
-        if (!navigator.onLine) {
-            alert('İnternet bağlantısı yok. Ses tanıma için internet gereklidir.');
-            return;
-        }
-
-        const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-
-        if (!SpeechRecognition) {
-            alert('Tarayıcınız ses tanıma özelliğini desteklemiyor.');
-            return;
-        }
-
-        const recognition = new SpeechRecognition();
-        recognition.lang = 'tr-TR';
-        recognition.interimResults = false;
-        recognition.maxAlternatives = 1;
-
-        recognition.onstart = () => {
-            this.ngZone.run(() => {
-                this.isListening = true;
-            });
-        };
-
-        recognition.onresult = (event: any) => {
-            this.ngZone.run(() => {
-                const transcript = event.results[0][0].transcript;
-                console.log('Ses tanıma sonucu:', transcript);
-                this.searchQuery = transcript;
-                this.filterResults();
-            });
-        };
-
-        recognition.onerror = (event: any) => {
-            this.ngZone.run(() => {
-                console.error('Ses tanıma hatası:', event.error);
-                this.isListening = false;
-
-                if (event.error === 'network') {
-                    alert('Ses tanıma hatası: İnternet bağlantısı kesildi veya konuşma servislerine ulaşılamıyor.');
-                } else if (event.error === 'not-allowed') {
-                    alert('Mikrofon izni reddedildi. Lütfen ayarlardan izin verin.');
-                } else if (event.error === 'no-speech') {
-                    // Sessiz kalındığında hata vermeye gerek yok, sadece dinlemeyi bitir
-                } else {
-                    alert('Ses tanıma sırasında bir hata oluştu: ' + event.error);
-                }
-            });
-        };
-
-        recognition.onend = () => {
-            this.ngZone.run(() => {
-                this.isListening = false;
-            });
-        };
-
-        try {
-            recognition.start();
-        } catch (e) {
-            console.error('Ses tanıma başlatılamadı:', e);
-            this.isListening = false;
-        }
-    }
-
-    ngOnDestroy() {
-        this.navService.setSearchSelected(false);
-    }
-
+    const position = index / Math.max(shelf.length - 1, 1);
+    const nextShelf = key === 'ArrowDown' ? (onProgress ? channels : []) : (onProgress ? [] : progress);
+    if (nextShelf.length) return nextShelf[Math.round(position * (nextShelf.length - 1))];
+    if (key === 'ArrowUp') return this.homeControl(position < .55 ? 'tv' : position < .8 ? 'radio' : 'settings');
+    return;
+  }
 }

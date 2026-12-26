@@ -5,6 +5,7 @@ import { BehaviorSubject } from 'rxjs';
 import { SeriesComponent } from './series.component';
 import { TvChannelsService } from '../../services/tv-channels.service';
 import { NavigationService } from '../../services/navigation.service';
+import { SeriesProgressService } from '../../services/series-progress.service';
 
 describe('Shortizle collection screen', () => {
   let fixture: ComponentFixture<SeriesComponent>;
@@ -213,5 +214,167 @@ describe('Shortizle collection screen', () => {
       url: 'https://api.example/master.m3u8', series: 'https://shortizle.com/icerik/example', season: '1', episode: '1',
       seriesName: 'Example', seriesImage: ''
     } });
+  });
+
+  const seriesUrl = 'https://shortizle.com/icerik/example';
+  const savedProgress = { series: seriesUrl, name: 'Example', image: '', season: 2, episode: 27, position: 42, updatedAt: 10 };
+  const season = (seasonNumber: number, count: number) => ({
+    seasonNumber,
+    numberOfEpisodes: count,
+    episode: Array.from({ length: count }, (_, index) => ({
+      name: `Bölüm ${index + 1}`, episodeNumber: index + 1, url: `/season-${seasonNumber}/episode-${index + 1}`
+    }))
+  });
+
+  async function renderDetails(...seasons: ReturnType<typeof season>[]) {
+    params.next({ url: seriesUrl });
+    service.getSeriesDetails.and.resolveTo({ name: 'Example', description: '', image: '', url: seriesUrl, containsSeason: seasons });
+    service.getVideoUrl.and.resolveTo('https://api.example/master.m3u8');
+    fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+  }
+
+  it('opens the saved season and range, marks the episode and offers resume and first-episode actions', async () => {
+    const progress = TestBed.inject(SeriesProgressService);
+    spyOn(progress, 'get').and.returnValue(savedProgress);
+    const router = TestBed.inject(Router);
+    spyOn(router, 'navigate').and.resolveTo(true);
+    await renderDetails(season(1, 2), season(2, 40));
+
+    const component = fixture.componentInstance;
+    const view: HTMLElement = fixture.nativeElement;
+    expect(progress.get).toHaveBeenCalledWith(seriesUrl);
+    expect(component.selectedSeason?.id).toBe('2');
+    expect(component.activeSeasonIndex).toBe(1);
+    expect(component.activeEpisodeRangeIndex).toBe(1);
+    expect(component.activeEpisodeIndex).toBe(1);
+    expect(view.querySelector('.season-tab.selected')?.textContent).toContain('2. Sezon (40)');
+    expect(view.querySelector('.resume-episode h3')?.textContent).toBe('Bölüm 27');
+    expect(view.querySelector('.resume-badge')?.textContent).toBe('Kaldığın yer');
+
+    const actions = view.querySelectorAll<HTMLButtonElement>('.hero-actions button');
+    expect(actions[0].textContent?.trim()).toBe('▶ Devam Et · S2 B27');
+    expect(actions[1].textContent?.trim()).toBe('1. Bölümden Başla');
+    actions[0].click();
+    await fixture.whenStable();
+    expect(service.getVideoUrl).toHaveBeenCalledWith('/season-2/episode-27');
+    expect(router.navigate).toHaveBeenCalledWith(['/player'], jasmine.objectContaining({
+      queryParams: jasmine.objectContaining({ season: 2, episode: 27 })
+    }));
+
+    actions[1].click();
+    await fixture.whenStable();
+    expect(service.getVideoUrl).toHaveBeenCalledWith('/season-1/episode-1');
+    expect(router.navigate).toHaveBeenCalledWith(['/player'], jasmine.objectContaining({
+      queryParams: jasmine.objectContaining({ season: '1', episode: '1' })
+    }));
+  });
+
+  it('pages long seasons and navigates only the visible episodes using the rendered column count', async () => {
+    const router = TestBed.inject(Router);
+    spyOn(router, 'navigate').and.resolveTo(true);
+    await renderDetails(season(1, 50), season(2, 25));
+    const view: HTMLElement = fixture.nativeElement;
+    const component = fixture.componentInstance;
+    const ranges = view.querySelectorAll<HTMLButtonElement>('.episode-ranges button');
+    expect(Array.from(ranges, range => range.textContent?.trim())).toEqual(['1–25', '26–50']);
+    expect(view.querySelector('.hero-primary')?.textContent?.trim()).toBe('▶ 1. Bölümü İzle');
+    expect(view.querySelectorAll('.episode-card').length).toBe(25);
+    expect(view.querySelector('.episode-card h3')?.textContent).toBe('Bölüm 1');
+    ranges[1].click();
+    fixture.detectChanges();
+    expect(ranges[1].getAttribute('aria-pressed')).toBe('true');
+    expect(view.querySelector('.episode-card h3')?.textContent).toBe('Bölüm 26');
+    expect(component.activeEpisodeIndex).toBe(0);
+
+    const cards = view.querySelectorAll<HTMLElement>('.episode-card');
+    cards.forEach((card, index) => spyOn(card, 'getBoundingClientRect').and.returnValue(
+      new DOMRect(index % 2 * 120, Math.floor(index / 2) * 100, 120, 100)));
+    component.handleKeyboardEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    component.handleKeyboardEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }));
+    expect(component.activeEpisodeIndex).toBe(2);
+    component.handleKeyboardEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    await fixture.whenStable();
+    expect(service.getVideoUrl).toHaveBeenCalledWith('/season-1/episode-28');
+
+    component.selectSeason(1);
+    fixture.detectChanges();
+    expect(view.querySelector('.episode-ranges')).toBeNull();
+    expect(view.querySelectorAll('.episode-card').length).toBe(25);
+  });
+
+  it('switches catalog modes, toggles the filters and clears submitted filter chips', async () => {
+    const router = TestBed.inject(Router);
+    spyOn(router, 'navigate').and.callFake(async (_commands, extras) => {
+      params.next(extras?.queryParams ?? {});
+      return true;
+    });
+    fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+    const view: HTMLElement = fixture.nativeElement;
+    const [discover, collections] = Array.from(view.querySelectorAll<HTMLButtonElement>('.catalog-switcher button'));
+    const toggle = view.querySelector<HTMLButtonElement>('.filter-toggle')!;
+    const form = view.querySelector<HTMLFormElement>('#series-filters')!;
+
+    discover.click();
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(discover.getAttribute('aria-pressed')).toBe('true');
+    expect(form.hidden).toBeTrue();
+    toggle.click(); fixture.detectChanges();
+    expect(form.hidden).toBeFalse();
+    toggle.click(); fixture.detectChanges();
+    expect(form.hidden).toBeTrue();
+    collections.click();
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(collections.getAttribute('aria-pressed')).toBe('true');
+    expect(fixture.componentInstance.archiveMode).toBeFalse();
+
+    service.searchShortizle.and.resolveTo({ ...page(1, []), options: {
+      genres: [{ value: 'aksiyon', label: 'Aksiyon' }], platforms: [{ value: 'reelshort', label: 'ReelShort' }]
+    } });
+    params.next({ archive: '1', q: 'selam', genres: 'aksiyon', platform: 'reelshort', kind: 'altyazi', sort: 'new' });
+    await fixture.whenStable(); fixture.detectChanges();
+    const chips = Array.from(view.querySelectorAll('.active-filters span'), chip => chip.textContent);
+    expect(chips).toEqual(['selam', 'Aksiyon', 'ReelShort', 'Altyazılı', 'En yeni']);
+    view.querySelector<HTMLButtonElement>('.active-filters button')!.click();
+    await fixture.whenStable(); fixture.detectChanges();
+    expect(service.searchShortizle.calls.mostRecent().args[0]).toEqual({
+      q: '', genres: [], platform: '', kind: 'dublaj', sort: 'popular', view: 'grid', page: 1
+    });
+    expect(view.querySelector('.active-filters button')).toBeNull();
+  });
+
+  it('opens series detail on continue-card click and removes via context/long-press action sheet', async () => {
+    const progress = TestBed.inject(SeriesProgressService);
+    const key = 'series_progress_v1';
+    const original = localStorage.getItem(key);
+    localStorage.removeItem(key);
+    try {
+      progress.save(savedProgress);
+      const other = { ...savedProgress, series: seriesUrl + '-other', name: 'Other', updatedAt: 1 };
+      progress.save(other);
+      spyOn(progress, 'remove').and.callThrough();
+      fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
+      const view: HTMLElement = fixture.nativeElement;
+      const card = view.querySelector<HTMLButtonElement>('.continue-card')!;
+
+      const navSpy = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+      card.click();
+      expect(navSpy).toHaveBeenCalledWith(['/series'], { queryParams: { url: seriesUrl } });
+
+      card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      fixture.detectChanges();
+      const removeBtn = view.querySelector<HTMLButtonElement>('.sheet-btn.danger')!;
+      expect(removeBtn).toBeTruthy();
+      removeBtn.click();
+      fixture.detectChanges();
+
+      expect(progress.remove).toHaveBeenCalledOnceWith(seriesUrl);
+      expect(progress.list()).toEqual([other]);
+      expect(fixture.componentInstance.continueWatching).toEqual([other]);
+      expect(view.querySelectorAll('.continue-item').length).toBe(1);
+      expect(service.getSeriesDetails).not.toHaveBeenCalled();
+    } finally {
+      if (original === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, original);
+    }
   });
 });

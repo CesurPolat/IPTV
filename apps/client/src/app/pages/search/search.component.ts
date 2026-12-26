@@ -1,169 +1,175 @@
-import { Component, OnInit, OnDestroy, HostListener, ViewChildren, QueryList, ElementRef } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { ActivatedRoute, RouterLink, Router } from '@angular/router';
-import { TvChannelsService, Channel } from '../../services/tv-channels.service';
+import { AfterViewInit, Component, DestroyRef, ElementRef, HostListener, OnDestroy, OnInit, QueryList, ViewChild, ViewChildren, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { NgIconComponent, provideIcons } from '@ng-icons/core';
+import { matArrowBack, matClose, matMic, matPlayArrow, matSearch } from '@ng-icons/material-icons/baseline';
 import { NavigationService } from '../../services/navigation.service';
-import { Subscription } from 'rxjs';
+import { NotificationService } from '../../services/notification.service';
+import { Channel, TvChannelsService } from '../../services/tv-channels.service';
+import { isTvMode } from '../../services/tv-mode';
+import { VoiceSearchService } from '../../services/voice-search.service';
 
 @Component({
   selector: 'app-search',
   standalone: true,
-  imports: [CommonModule, RouterLink],
+  imports: [FormsModule, RouterLink, NgIconComponent],
+  providers: [VoiceSearchService, provideIcons({ matArrowBack, matClose, matMic, matPlayArrow, matSearch })],
   templateUrl: './search.component.html',
   styleUrl: './search.component.scss'
 })
-export class SearchComponent implements OnInit, OnDestroy {
-  @ViewChildren('resultCard') resultCards!: QueryList<ElementRef>;
-  query: string = '';
+export class SearchComponent implements OnInit, AfterViewInit, OnDestroy {
+  @ViewChild('searchField', { static: true }) private searchField!: ElementRef<HTMLInputElement>;
+  @ViewChild('searchBar', { static: true }) private searchBar!: ElementRef<HTMLElement>;
+  @ViewChildren('resultCard') private resultCards!: QueryList<ElementRef<HTMLAnchorElement>>;
+
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly channelsService = inject(TvChannelsService);
+  private readonly navigation = inject(NavigationService);
+  private readonly notifications = inject(NotificationService);
+  private readonly destroyRef = inject(DestroyRef);
+  readonly voiceSearch = inject(VoiceSearchService);
+
+  query = '';
+  searchInput = '';
   results: Channel[] = [];
-  isLoading: boolean = false;
-  activeIndex: number = 0;
-  activeSection: 'search_bar' | 'results' = 'results';
-  columns: number = 0;
-  private routeSubscription?: Subscription;
+  isLoading = false;
+  private searchTimer?: number;
   private searchVersion = 0;
 
-  constructor(
-    private route: ActivatedRoute,
-    private router: Router,
-    private tvChannelsService: TvChannelsService,
-    private navService: NavigationService
-  ) {
-    if (this.navService.getSearchSelected()) {
-      this.activeSection = 'search_bar';
-    }
-  }
-
-  ngOnInit() {
-    this.routeSubscription = this.route.queryParams.subscribe(params => {
-      this.query = params['q'] || '';
+  ngOnInit(): void {
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
+      this.query = params.get('q')?.trim() ?? '';
+      this.searchInput = this.query;
+      this.results = [];
       if (this.query) {
-        this.performSearch();
+        void this.performSearch(this.query);
       } else {
         this.searchVersion++;
-        this.results = [];
         this.isLoading = false;
       }
     });
   }
 
-  ngOnDestroy() {
-    this.routeSubscription?.unsubscribe();
+  ngAfterViewInit(): void {
+    if (this.navigation.getSearchSelected() || isTvMode() || window.innerWidth >= 768) {
+      this.searchField.nativeElement.focus({ preventScroll: true });
+    }
+  }
+
+  ngOnDestroy(): void {
+    window.clearTimeout(this.searchTimer);
     this.searchVersion++;
-    this.navService.setSearchSelected(false);
+    this.navigation.setSearchSelected(false);
   }
 
-  calculateColumns() {
-    if (this.resultCards && this.resultCards.length > 0) {
-      const first = this.resultCards.get(0)?.nativeElement.getBoundingClientRect();
-      const container = document.querySelector('.results-grid')?.getBoundingClientRect();
-      if (!first || !container) return;
-
-      let colCount = 1;
-      for (let i = 1; i < this.resultCards.length; i++) {
-        const current = this.resultCards.get(i)?.nativeElement.getBoundingClientRect();
-        if (current.top > first.top + 10) break;
-        colCount++;
-      }
-      this.columns = colCount;
-    }
+  queueSearch(): void {
+    window.clearTimeout(this.searchTimer);
+    this.searchTimer = window.setTimeout(() => this.submitSearch(), 300);
   }
 
-  @HostListener('window:keydown', ['$event'])
-  handleKeyboardEvent(event: KeyboardEvent) {
-    const isInputFocused = document.activeElement?.tagName === 'INPUT';
-    
-    if (isInputFocused && event.key !== 'Escape' && event.key !== 'Enter' && event.key !== 'ArrowDown') {
-      return;
-    }
+  submitSearch(): void {
+    window.clearTimeout(this.searchTimer);
+    const query = this.searchInput.trim();
+    if (query === this.query) return;
 
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
-      event.preventDefault();
-    }
-
-    if (event.key === 'Escape') {
-      (document.activeElement as HTMLElement)?.blur();
-      this.activeSection = 'results';
-      this.navService.setSearchSelected(false);
-      return;
-    }
-
-    this.calculateColumns();
-
-    switch (event.key) {
-      case 'ArrowRight':
-        if (this.activeSection === 'results' && this.activeIndex < this.results.length - 1) {
-          this.activeIndex++;
-        }
-        break;
-      case 'ArrowLeft':
-        if (this.activeSection === 'results' && this.activeIndex > 0) {
-          this.activeIndex--;
-        }
-        break;
-      case 'ArrowUp':
-        if (this.activeSection === 'results') {
-          if (this.activeIndex - this.columns >= 0) {
-            this.activeIndex -= this.columns;
-          } else {
-            this.activeSection = 'search_bar';
-            this.navService.setSearchSelected(true);
-          }
-        }
-        break;
-      case 'ArrowDown':
-        if (isInputFocused || this.activeSection === 'search_bar') {
-          if (this.results.length > 0) {
-            this.activeSection = 'results';
-            this.navService.setSearchSelected(false);
-            this.activeIndex = 0;
-          }
-        } else if (this.activeSection === 'results' && this.activeIndex + this.columns < this.results.length) {
-          this.activeIndex += this.columns;
-        }
-        break;
-      case 'Enter':
-        if (this.activeSection === 'results' && this.results.length > 0) {
-          const item = this.results[this.activeIndex];
-          this.router.navigate([item.category === 'Series' ? '/series' : '/player'], { 
-            queryParams: { url: item.source }
-          });
-        }
-        break;
-      case 'Backspace':
-        this.router.navigate(['/home']);
-        break;
-    }
-    this.scrollToActive();
-  }
-
-  scrollToActive() {
-    setTimeout(() => {
-      const targetCard = this.resultCards.toArray()[this.activeIndex];
-      if (targetCard && this.activeSection === 'results') {
-        targetCard.nativeElement.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: query ? { q: query } : {},
+      replaceUrl: true
     });
   }
 
-  async performSearch() {
-    const version = ++this.searchVersion;
-    this.isLoading = true;
-    this.activeIndex = 0;
-    
-    if (this.navService.getSearchSelected()) {
-      this.activeSection = 'search_bar';
-    } else {
-      this.activeSection = 'results';
+  clearSearch(): void {
+    this.searchInput = '';
+    this.submitSearch();
+    this.searchField.nativeElement.focus();
+  }
+
+  startVoiceSearch(): void {
+    this.voiceSearch.start(transcript => {
+      this.searchInput = transcript;
+      this.submitSearch();
+    });
+  }
+
+  @HostListener('window:keydown', ['$event'])
+  handleKeyboardEvent(event: KeyboardEvent): void {
+    if (event.defaultPrevented || event.isComposing) return;
+
+    const focused = document.activeElement as HTMLElement | null;
+    const field = this.searchField.nativeElement;
+    if (event.key === 'Escape' && focused === field) {
+      event.preventDefault();
+      field.blur();
+      return;
+    }
+    if (event.key === 'Backspace' && !focused?.matches('input, textarea, [contenteditable="true"]')) {
+      event.preventDefault();
+      void this.router.navigate(['/home']);
+      return;
     }
 
+    const cards = this.resultCards.map(card => card.nativeElement);
+    const index = cards.findIndex(card => card === focused);
+    const toolbar = this.searchBar.nativeElement;
+
+    if (focused && toolbar.contains(focused)) {
+      if (event.key === 'ArrowDown') this.moveFocus(event, cards[0]);
+      if (focused !== field && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        const controls = Array.from(toolbar.querySelectorAll<HTMLElement>('a, input, button'));
+        this.moveFocus(event, controls[controls.indexOf(focused) + (event.key === 'ArrowLeft' ? -1 : 1)]);
+      }
+      return;
+    }
+    if (index < 0) {
+      if (focused !== document.body) return;
+      if (event.key === 'ArrowUp') this.moveFocus(event, field);
+      if (event.key === 'ArrowDown') this.moveFocus(event, cards[0] ?? field);
+      return;
+    }
+
+    const firstTop = cards[0].offsetTop;
+    const nextRow = cards.findIndex(card => card.offsetTop !== firstTop);
+    const columns = nextRow < 0 ? cards.length : nextRow;
+
+    switch (event.key) {
+      case 'ArrowUp':
+        this.moveFocus(event, index < columns ? field : cards[index - columns]);
+        break;
+      case 'ArrowDown':
+        this.moveFocus(event, cards[index + columns]);
+        break;
+      case 'ArrowLeft':
+        this.moveFocus(event, cards[index - 1]);
+        break;
+      case 'ArrowRight':
+        this.moveFocus(event, cards[index + 1]);
+        break;
+    }
+  }
+
+  useFallbackPoster(event: Event): void {
+    const image = event.target as HTMLImageElement;
+    if (image.getAttribute('src') !== 'assets/poster.png') image.src = 'assets/poster.png';
+  }
+
+  private moveFocus(event: KeyboardEvent, target?: HTMLElement): void {
+    if (!target) return;
+    event.preventDefault();
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' });
+  }
+
+  private async performSearch(query: string): Promise<void> {
+    const version = ++this.searchVersion;
+    this.isLoading = true;
     try {
-      const results = await this.tvChannelsService.searchContent(this.query);
-      if (version !== this.searchVersion) return;
-      this.results = results;
-      setTimeout(() => this.calculateColumns(), 100);
-    } catch (error) {
-      console.error('Search error:', error);
+      const results = await this.channelsService.searchContent(query);
+      if (version === this.searchVersion) this.results = results;
+    } catch {
+      if (version === this.searchVersion) this.notifications.showError('Arama tamamlanamadı.');
     } finally {
       if (version === this.searchVersion) this.isLoading = false;
     }

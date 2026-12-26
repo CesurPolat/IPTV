@@ -1,16 +1,21 @@
 import { AfterViewInit, Component, HostListener, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
+import { NgIconComponent, provideIcons } from '@ng-icons/core';
+import { matArrowBack, matDownload, matSystemUpdateAlt, matTune, matTv } from '@ng-icons/material-icons/baseline';
 import { Subscription } from 'rxjs';
+import { environment } from '../../../environments/environment';
 import { AppUpdateService } from '../../services/app-update.service';
 import { NotificationService } from '../../services/notification.service';
 import { ApkDownloadService } from '../../services/apk-download.service';
 import { Channel, TvChannelFilterMode, TvChannelsService } from '../../services/tv-channels.service';
+import { isTvMode } from '../../services/tv-mode';
 
 @Component({
     selector: 'app-settings',
     standalone: true,
-    imports: [CommonModule],
+    imports: [CommonModule, RouterLink, NgIconComponent],
+    providers: [provideIcons({ matArrowBack, matDownload, matSystemUpdateAlt, matTune, matTv })],
     templateUrl: './settings.component.html',
     styleUrl: './settings.component.scss'
 })
@@ -19,6 +24,9 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
     private readonly autoSwitchStorageKey = 'channelAutoSwitchEnabled';
     private readonly onlyLiveStorageKey = 'onlyLiveEnabled';
     private readonly baseSettingCount = 6;
+
+    readonly appVersion = environment.version;
+    tvMode = false;
     isArchillectTvEnabled = true;
     isChannelAutoSwitchEnabled = false;
     isOnlyLiveEnabled = true;
@@ -42,6 +50,7 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
     ) { }
 
     ngOnInit(): void {
+        this.tvMode = isTvMode();
         this.isOnlyLiveEnabled = this.readOnlyLiveSetting();
         this.isArchillectTvEnabled = this.readArchillectSetting();
         this.isChannelAutoSwitchEnabled = this.readAutoSwitchSetting();
@@ -74,6 +83,11 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
         this.scheduleScrollToSelected();
     }
 
+    @HostListener('window:resize')
+    onResize(): void {
+        this.tvMode = isTvMode();
+    }
+
     onOnlyLiveToggle(event: Event): void {
         const target = event.target as HTMLInputElement;
         this.isOnlyLiveEnabled = target.checked;
@@ -82,6 +96,7 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     toggleOnlyLiveSetting(): void {
+        this.selectedSettingIndex = 0;
         this.isOnlyLiveEnabled = !this.isOnlyLiveEnabled;
         this.persistOnlyLiveSetting(this.isOnlyLiveEnabled);
         this.applyOnlyLiveDependencies();
@@ -97,6 +112,7 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     toggleArchillectSetting(): void {
+        this.selectedSettingIndex = 1;
         if (!this.isOnlyLiveEnabled) {
             return;
         }
@@ -111,11 +127,13 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     toggleAutoSwitchSetting(): void {
+        this.selectedSettingIndex = 2;
         this.isChannelAutoSwitchEnabled = !this.isChannelAutoSwitchEnabled;
         this.persistAutoSwitchSetting(this.isChannelAutoSwitchEnabled);
     }
 
     toggleChannelFilterExpanded(): void {
+        this.selectedSettingIndex = 5;
         this.isChannelFilterExpanded = !this.isChannelFilterExpanded;
         if (!this.isChannelFilterExpanded && this.selectedSettingIndex > this.baseSettingCount - 1) {
             this.selectedSettingIndex = this.baseSettingCount - 1;
@@ -125,15 +143,17 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     setTvChannelFilterMode(mode: TvChannelFilterMode): void {
+        this.selectedSettingIndex = this.modeSelectionIndex;
         this.tvChannelFilterMode = mode;
         this.tvChannelsService.setTvChannelFilterMode(mode);
         this.scheduleScrollToSelected();
     }
 
-    cycleTvChannelFilterMode(): void {
+    cycleTvChannelFilterMode(direction: 1 | -1 = 1): void {
         const modes: TvChannelFilterMode[] = ['all', 'include', 'exclude'];
         const currentIndex = modes.indexOf(this.tvChannelFilterMode);
-        this.setTvChannelFilterMode(modes[(currentIndex + 1) % modes.length]);
+        const nextIndex = (currentIndex + direction + modes.length) % modes.length;
+        this.setTvChannelFilterMode(modes[nextIndex]);
     }
 
     toggleTvChannelSelection(channel: Channel): void {
@@ -150,19 +170,19 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
 
         if (this.tvChannelFilterMode === 'include') {
             return selectedCount > 0
-                ? `${selectedCount} kanal include listesinde.`
-                : 'Include modu acik, henuz kanal secilmedi.';
+                ? `${selectedCount} kanal dahil etme (Include) listesinde.`
+                : 'Include modu açık, henüz kanal seçilmedi.';
         }
 
         if (this.tvChannelFilterMode === 'exclude') {
             return selectedCount > 0
-                ? `${selectedCount} kanal exclude listesinde.`
-                : 'Exclude modu acik, henuz kanal secilmedi.';
+                ? `${selectedCount} kanal gizleme (Exclude) listesinde.`
+                : 'Exclude modu açık, henüz kanal seçilmedi.';
         }
 
         return selectedCount > 0
-            ? `${selectedCount} kanal secili, filtre pasif.`
-            : 'Tum TV kanallari aktif.';
+            ? `${selectedCount} kanal seçili, filtre pasif.`
+            : 'Tüm TV kanalları aktif.';
     }
 
     get modeSelectionIndex(): number {
@@ -186,20 +206,27 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     onUpdateClick(): void {
-        if (!this.isUpdateAvailable || this.isCheckingUpdates) {
+        this.selectedSettingIndex = 3;
+        if (this.isCheckingUpdates) {
             return;
         }
 
-        void this.appUpdateService.applyUpdate();
+        if (this.isUpdateAvailable) {
+            void this.appUpdateService.applyUpdate();
+            return;
+        }
+
+        void this.appUpdateService.checkForUpdates();
     }
 
     async onDownloadLatestApkClick(): Promise<void> {
+        this.selectedSettingIndex = 4;
         if (this.isDownloadingLatestApk) {
             return;
         }
 
         if (!this.isAndroidPlatform) {
-            this.notificationService.showInfo('Latest APK indirme sadece Android cihazlarda desteklenir.');
+            this.notificationService.showInfo('Son APK indirme sadece Android cihazlarda desteklenir.');
             return;
         }
 
@@ -208,16 +235,16 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
         this.isDownloadingLatestApk = false;
 
         if (!result.success) {
-            this.notificationService.showError(result.errorMessage ?? 'Latest APK indirilemedi.');
+            this.notificationService.showError(result.errorMessage ?? 'Son APK indirilemedi.');
             return;
         }
 
-        this.notificationService.showSuccess('Latest APK indirme baslatildi. Downloads klasorunu kontrol edin.');
+        this.notificationService.showSuccess('APK indirme başlatıldı. İndirilenler klasörünü kontrol edin.');
     }
 
     @HostListener('window:keydown', ['$event'])
     handleKeyboardEvent(event: KeyboardEvent): void {
-        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' ', 'Backspace'].includes(event.key)) {
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter', ' ', 'Backspace', 'Escape'].includes(event.key)) {
             event.preventDefault();
         }
 
@@ -226,10 +253,25 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
                 this.selectedSettingIndex = Math.max(0, this.selectedSettingIndex - 1);
                 this.scheduleScrollToSelected();
                 break;
-            case 'ArrowRight':
             case 'ArrowDown':
                 this.selectedSettingIndex = Math.min(this.maxSelectableIndex, this.selectedSettingIndex + 1);
                 this.scheduleScrollToSelected();
+                break;
+            case 'ArrowLeft':
+                if (this.selectedSettingIndex === this.modeSelectionIndex) {
+                    this.cycleTvChannelFilterMode(-1);
+                } else {
+                    this.selectedSettingIndex = Math.max(0, this.selectedSettingIndex - 1);
+                    this.scheduleScrollToSelected();
+                }
+                break;
+            case 'ArrowRight':
+                if (this.selectedSettingIndex === this.modeSelectionIndex) {
+                    this.cycleTvChannelFilterMode(1);
+                } else {
+                    this.selectedSettingIndex = Math.min(this.maxSelectableIndex, this.selectedSettingIndex + 1);
+                    this.scheduleScrollToSelected();
+                }
                 break;
             case 'Enter':
             case ' ':
@@ -246,7 +288,7 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
                 } else if (this.selectedSettingIndex === 5) {
                     this.toggleChannelFilterExpanded();
                 } else if (this.selectedSettingIndex === this.modeSelectionIndex) {
-                    this.cycleTvChannelFilterMode();
+                    this.cycleTvChannelFilterMode(1);
                 } else {
                     const channel = this.availableTvChannels[this.selectedSettingIndex - this.channelListStartIndex];
                     if (channel) {
@@ -255,7 +297,8 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
                 }
                 break;
             case 'Backspace':
-                this.router.navigate(['/home']);
+            case 'Escape':
+                void this.router.navigate(['/home']);
                 break;
         }
     }
@@ -284,17 +327,14 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
 
         selectedElement.scrollIntoView({
             behavior: 'smooth',
-            block: 'center'
+            block: 'nearest'
         });
     }
 
     private readOnlyLiveSetting(): boolean {
         try {
             const stored = localStorage.getItem(this.onlyLiveStorageKey);
-            if (stored === null) {
-                return true;
-            }
-            return stored === 'true';
+            return stored === null ? true : stored === 'true';
         } catch {
             return true;
         }
@@ -310,8 +350,6 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
 
     private applyOnlyLiveDependencies(): void {
         if (this.isOnlyLiveEnabled) {
-            //this.isArchillectTvEnabled = true;
-            //this.persistArchillectSetting(true);
             return;
         }
 
@@ -322,10 +360,7 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
     private readArchillectSetting(): boolean {
         try {
             const stored = localStorage.getItem(this.archillectStorageKey);
-            if (stored === null) {
-                return true;
-            }
-            return stored === 'true';
+            return stored === null ? true : stored === 'true';
         } catch {
             return true;
         }
@@ -342,10 +377,7 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
     private readAutoSwitchSetting(): boolean {
         try {
             const stored = localStorage.getItem(this.autoSwitchStorageKey);
-            if (stored === null) {
-                return false;
-            }
-            return stored === 'true';
+            return stored === null ? false : stored === 'true';
         } catch {
             return false;
         }
@@ -358,5 +390,4 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
             // Ignore storage write issues to avoid breaking settings UI.
         }
     }
-
 }

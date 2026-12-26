@@ -7,6 +7,7 @@ import { NavigationService } from '../../services/navigation.service';
 import { Subscription } from 'rxjs';
 import { SeriesProgress, SeriesProgressService } from '../../services/series-progress.service';
 import { SeriesFilterComponent } from './series-filter.component';
+import { ContinueActionsComponent } from '../../components/continue-actions/continue-actions.component';
 
 interface Episode {
   id: string;
@@ -21,23 +22,33 @@ interface Season {
   episodes: Episode[];
 }
 
+const EPISODES_PER_RANGE = 25;
+const DEFAULT_ARCHIVE_QUERY: ShortizleSearchQuery = { q: '', genres: [], platform: '', kind: 'dublaj', sort: 'popular', view: 'grid', page: 1 };
+
 @Component({
   selector: 'app-series',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule, SeriesFilterComponent],
+  imports: [CommonModule, RouterLink, FormsModule, SeriesFilterComponent, ContinueActionsComponent],
   templateUrl: './series.component.html',
   styleUrl: './series.component.scss'
 })
 export class SeriesComponent implements OnInit, OnDestroy {
   @ViewChild('filterToggle') filterToggle?: ElementRef<HTMLButtonElement>;
   filtersExpanded = false;
-  private closingFilters = false;
+  private suppressFilterFocus = false;
   @ViewChildren('continueCard') continueCards!: QueryList<ElementRef<HTMLButtonElement>>;
   continueWatching: SeriesProgress[] = [];
+  activeContinueMenu: SeriesProgress | null = null;
   continueError = '';
   continueLoading = false;
+  private longPressTimer?: number;
+  private suppressNextContinueClick = false;
+  private keyboardLongPressItem: SeriesProgress | null = null;
+  private keyboardLongPressTriggered = false;
   @ViewChildren('episodeCard') episodeCards!: QueryList<ElementRef>;
   @ViewChildren('seasonTab') seasonTabs!: QueryList<ElementRef>;
+  @ViewChildren('episodeRange') episodeRangeButtons!: QueryList<ElementRef<HTMLButtonElement>>;
+  @ViewChildren('heroAction') heroActions!: QueryList<ElementRef<HTMLButtonElement>>;
   @ViewChildren('catalogCard') catalogCards!: QueryList<ElementRef>;
   @ViewChildren('filterControl', { read: ElementRef }) filterControls!: QueryList<ElementRef<HTMLElement>>;
   @ViewChildren(SeriesFilterComponent) filterMenus!: QueryList<SeriesFilterComponent>;
@@ -46,8 +57,11 @@ export class SeriesComponent implements OnInit, OnDestroy {
   catalog: ShortizleCatalog | null = null;
   archiveMode = false;
   archiveResult: ShortizleSearchResult | null = null;
-  archiveQuery: ShortizleSearchQuery = { q: '', genres: [], platform: '', kind: 'dublaj', sort: 'popular', view: 'grid', page: 1 };
+  archiveQuery: ShortizleSearchQuery = { ...DEFAULT_ARCHIVE_QUERY };
   filterOptions: ShortizleSearchOptions = { genres: [], platforms: [] };
+  readonly kindOptions = [{value: '', label: 'Tümü'}, {value: 'dublaj', label: 'Dublajlı'}, {value: 'altyazi', label: 'Altyazılı'}];
+  readonly sortOptions = [{value: 'popular', label: 'En çok izlenen'}, {value: 'new', label: 'En yeni'}, {value: 'rating', label: 'En yüksek puan'}];
+  readonly viewOptions = [{value: 'grid', label: 'Izgara'}, {value: 'list', label: 'Liste'}];
   error = '';
   playbackError = '';
   activeCollectionIndex = 0;
@@ -78,12 +92,27 @@ export class SeriesComponent implements OnInit, OnDestroy {
   seriesData: DizipalSeriesDetail | null = null;
   seasons: Season[] = [];
   selectedSeason: Season | null = null;
+  currentSeriesProgress: SeriesProgress | null = null;
   isLoading: boolean = true;
 
   activeSection: 'seasons' | 'episodes' = 'episodes';
   activeSeasonIndex: number = 0;
   activeEpisodeIndex: number = 0;
-  columns: number = 4;
+  activeEpisodeRangeIndex = 0;
+
+  get episodeRanges() {
+    const count = this.selectedSeason?.episodes.length ?? 0;
+    if (count <= EPISODES_PER_RANGE) return [];
+    return Array.from({ length: Math.ceil(count / EPISODES_PER_RANGE) }, (_, index) => {
+      const start = index * EPISODES_PER_RANGE;
+      return `${start + 1}–${Math.min(start + EPISODES_PER_RANGE, count)}`;
+    });
+  }
+
+  get visibleEpisodes(): Episode[] {
+    const start = this.activeEpisodeRangeIndex * EPISODES_PER_RANGE;
+    return this.selectedSeason?.episodes.slice(start, start + EPISODES_PER_RANGE) ?? [];
+  }
 
   constructor(
     private route: ActivatedRoute,
@@ -108,16 +137,18 @@ export class SeriesComponent implements OnInit, OnDestroy {
       this.playbackError = '';
       this.seasons = [];
       this.selectedSeason = null;
+      this.currentSeriesProgress = null;
       this.filterMenus?.forEach(menu => { menu.isOpen = false; });
       if (this.seriesUrl) {
         this.fetchSeriesDetails();
       } else if (this.archiveMode) {
         this.archiveQuery = { q: params['q'] || '', genres: params['genres'] ? [params['genres']].flat() : [],
-          platform: params['platform'] || '', kind: params['kind'] ?? 'dublaj', sort: params['sort'] || 'popular',
-          view: params['view'] || 'grid', page: Number(params['page']) || 1 };
+          platform: params['platform'] || '', kind: params['kind'] ?? DEFAULT_ARCHIVE_QUERY.kind,
+          sort: params['sort'] || DEFAULT_ARCHIVE_QUERY.sort, view: params['view'] || DEFAULT_ARCHIVE_QUERY.view,
+          page: Number(params['page']) || 1 };
         this.fetchArchive();
       } else {
-        this.archiveQuery = { q: '', genres: [], platform: '', kind: 'dublaj', sort: 'popular', view: 'grid', page: 1 };
+        this.archiveQuery = { ...DEFAULT_ARCHIVE_QUERY };
         this.fetchCatalog();
       }
     });
@@ -125,6 +156,7 @@ export class SeriesComponent implements OnInit, OnDestroy {
 
   ngOnDestroy() {
     this.destroyed = true;
+    window.clearTimeout(this.longPressTimer);
     this.routeSubscription?.unsubscribe(); this.loadVersion++;
     this.archiveObserver?.disconnect();
     if (this.observeFrame !== undefined) cancelAnimationFrame(this.observeFrame);
@@ -159,6 +191,38 @@ export class SeriesComponent implements OnInit, OnDestroy {
   }
 
   resetArchive() { this.router.navigate(['/series'], { queryParams: { collections: '1' } }); }
+
+  switchCatalogMode(archive: boolean) {
+    if (archive === this.archiveMode) return;
+    this.filtersExpanded = false;
+    if (archive) this.searchArchive();
+    else this.resetArchive();
+  }
+
+  clearArchiveFilters() {
+    this.router.navigate(['/series'], { queryParams: { archive: '1' } });
+  }
+
+  get hasActiveArchiveFilters(): boolean {
+    const query = this.loadedArchiveQuery;
+    return !!query && !!(query.q?.trim() || query.genres.length || query.platform ||
+      query.kind !== DEFAULT_ARCHIVE_QUERY.kind || query.sort !== DEFAULT_ARCHIVE_QUERY.sort ||
+      query.view !== DEFAULT_ARCHIVE_QUERY.view);
+  }
+
+  get archiveFilterChips(): string[] {
+    const query = this.loadedArchiveQuery;
+    if (!query) return [];
+    const label = (options: {value: string; label: string}[], value: string) =>
+      options.find(option => option.value === value)?.label ?? value;
+    const chips = query.genres.map(genre => label(this.filterOptions.genres, genre));
+    if (query.q?.trim()) chips.unshift(query.q.trim());
+    if (query.platform) chips.push(label(this.filterOptions.platforms, query.platform));
+    chips.push(label(this.kindOptions, query.kind));
+    if (query.sort !== DEFAULT_ARCHIVE_QUERY.sort) chips.push(label(this.sortOptions, query.sort));
+    if (query.view !== DEFAULT_ARCHIVE_QUERY.view) chips.push(label(this.viewOptions, query.view));
+    return chips;
+  }
 
   async fetchArchive() {
     const version = ++this.loadVersion;
@@ -226,6 +290,8 @@ export class SeriesComponent implements OnInit, OnDestroy {
       if (version !== this.loadVersion) return;
       if (result) {
         this.seriesData = result;
+        const saved = this.progress.get(this.seriesUrl);
+        this.currentSeriesProgress = null;
         
         // Handle single or array for seasons
         const apiSeasons = Array.isArray(result.containsSeason) 
@@ -251,9 +317,15 @@ export class SeriesComponent implements OnInit, OnDestroy {
         });
 
         if (this.seasons.length > 0) {
-          this.selectedSeason = this.seasons[0];
+          const savedSeasonIndex = this.seasons.findIndex(season => season.id === String(saved?.season));
+          const savedEpisodeIndex = this.seasons[savedSeasonIndex]?.episodes.findIndex(episode => episode.id === String(saved?.episode)) ?? -1;
+          this.currentSeriesProgress = savedEpisodeIndex >= 0 ? saved ?? null : null;
+          this.selectSeason(this.currentSeriesProgress ? savedSeasonIndex : 0);
+          if (this.currentSeriesProgress) {
+            this.activeEpisodeRangeIndex = Math.floor(savedEpisodeIndex / EPISODES_PER_RANGE);
+            this.activeEpisodeIndex = savedEpisodeIndex % EPISODES_PER_RANGE;
+          }
           this.activeSection = 'seasons';
-          this.activeSeasonIndex = 0;
         }
       } else this.error = 'Dizi detayları yüklenemedi. Lütfen tekrar deneyin.';
       this.isLoading = false;
@@ -268,11 +340,29 @@ export class SeriesComponent implements OnInit, OnDestroy {
   selectSeason(index: number) {
     this.activeSeasonIndex = index;
     this.selectedSeason = this.seasons[index];
+    this.selectEpisodeRange(0);
+  }
+
+  selectEpisodeRange(index: number) {
+    this.activeEpisodeRangeIndex = index;
     this.activeEpisodeIndex = 0;
+  }
+
+  isResumeEpisode(episode: Episode): boolean {
+    const saved = this.currentSeriesProgress;
+    return !!saved && this.selectedSeason?.id === String(saved.season) && episode.id === String(saved.episode);
+  }
+
+  playFirstEpisode() {
+    const first = this.seasons[0]?.episodes[0];
+    if (!first) return;
+    this.selectSeason(0);
+    void this.playEpisode(first, 0);
   }
 
   async playEpisode(episode: Episode, index: number) {
     this.playbackError = '';
+    this.continueError = '';
     this.activeEpisodeIndex = index;
     this.activeSection = 'episodes';
     
@@ -296,7 +386,8 @@ export class SeriesComponent implements OnInit, OnDestroy {
     this.continueLoading = true;
     this.continueError = '';
     try {
-      const detail = await this.tvChannelsService.getSeriesDetails(item.series);
+      const detail = item.series === this.seriesUrl && this.seriesData
+        ? this.seriesData : await this.tvChannelsService.getSeriesDetails(item.series);
       const seasons = detail ? (Array.isArray(detail.containsSeason) ? detail.containsSeason : detail.containsSeason ? [detail.containsSeason] : []) : [];
       const season = seasons.find(s => s.seasonNumber === item.season);
       const episodes = season ? (Array.isArray(season.episode) ? season.episode : season.episode ? [season.episode] : []) : [];
@@ -316,7 +407,71 @@ export class SeriesComponent implements OnInit, OnDestroy {
     } finally { this.continueLoading = false; }
   }
 
+  trackContinueItem(_index: number, item: SeriesProgress): string { return item.series; }
+
+  openContinueSeries(item: SeriesProgress) {
+    this.activeContinueMenu = null;
+    void this.router.navigate(['/series'], { queryParams: { url: item.series } });
+  }
+
+  onContinueClick(item: SeriesProgress) {
+    if (this.suppressNextContinueClick) {
+      this.suppressNextContinueClick = false;
+      return;
+    }
+    this.openContinueSeries(item);
+  }
+
+  startContinueLongPress(item: SeriesProgress) {
+    this.cancelContinueLongPress();
+    this.longPressTimer = window.setTimeout(() => {
+      this.suppressNextContinueClick = true;
+      this.keyboardLongPressTriggered = true;
+      this.activeContinueMenu = item;
+    }, 450);
+  }
+
+  cancelContinueLongPress() {
+    window.clearTimeout(this.longPressTimer);
+    this.longPressTimer = undefined;
+  }
+
+  openContinueMenu(item: SeriesProgress, event?: Event) {
+    event?.preventDefault();
+    event?.stopPropagation();
+    this.cancelContinueLongPress();
+    this.keyboardLongPressItem = null;
+    this.keyboardLongPressTriggered = false;
+    this.activeContinueMenu = item;
+  }
+
+  removeContinueWatching(item: SeriesProgress) {
+    const index = this.continueWatching.indexOf(item);
+    this.activeContinueMenu = null;
+    this.progress.remove(item.series);
+    this.continueWatching = this.progress.list();
+    setTimeout(() => {
+      const cards = this.continueCards.toArray();
+      (cards[Math.min(index, cards.length - 1)]?.nativeElement ||
+        this.catalogCards?.first?.nativeElement || this.filterToggle?.nativeElement)?.focus();
+    });
+  }
+
   handleContinueKey(event: KeyboardEvent, index: number) {
+    const item = this.continueWatching[index];
+    if (event.key === 'ContextMenu') {
+      if (item) this.openContinueMenu(item, event);
+      return;
+    }
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!item || event.repeat) return;
+      this.keyboardLongPressItem = item;
+      this.keyboardLongPressTriggered = false;
+      this.startContinueLongPress(item);
+      return;
+    }
     if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault(); event.stopPropagation();
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -326,8 +481,23 @@ export class SeriesComponent implements OnInit, OnDestroy {
     else (this.catalogCards?.first?.nativeElement || this.resultsActions?.first?.nativeElement)?.focus();
   }
 
+  handleContinueKeyUp(event: KeyboardEvent, index: number) {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const item = this.keyboardLongPressItem || this.continueWatching[index];
+    const triggered = this.keyboardLongPressTriggered;
+    this.cancelContinueLongPress();
+    this.keyboardLongPressItem = null;
+    this.keyboardLongPressTriggered = false;
+    if (!triggered && item) {
+      this.openContinueSeries(item);
+    }
+  }
+
   @HostListener('window:keydown', ['$event'])
   handleKeyboardEvent(event: KeyboardEvent) {
+    if (this.activeContinueMenu) return;
     const openMenu = this.filterMenus?.find(menu => menu.isOpen);
     if (openMenu) { openMenu.handleKey(event); return; }
     if (event.defaultPrevented) return;
@@ -336,9 +506,7 @@ export class SeriesComponent implements OnInit, OnDestroy {
       if (!this.seriesUrl && this.filtersExpanded) {
         event.preventDefault();
         this.filtersExpanded = false;
-        this.closingFilters = true;
-        this.filterToggle?.nativeElement.focus();
-        this.closingFilters = false;
+        this.focusFilterToggle();
         return;
       }
       event.preventDefault();
@@ -348,6 +516,7 @@ export class SeriesComponent implements OnInit, OnDestroy {
     if ((event.target as HTMLElement | null)?.closest?.('form, input, select, textarea, button')) return;
     if (this.isLoading || this.error) return;
     if (!this.seriesUrl) { this.handleCatalogKey(event); return; }
+    const episodes = this.visibleEpisodes;
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) {
       event.preventDefault();
     }
@@ -359,7 +528,7 @@ export class SeriesComponent implements OnInit, OnDestroy {
             this.selectSeason(this.activeSeasonIndex + 1);
           }
         } else {
-          if (this.activeEpisodeIndex < (this.selectedSeason?.episodes.length || 0) - 1) {
+          if (this.activeEpisodeIndex < episodes.length - 1) {
             this.activeEpisodeIndex++;
           }
         }
@@ -377,33 +546,35 @@ export class SeriesComponent implements OnInit, OnDestroy {
         break;
       case 'ArrowUp':
         if (this.activeSection === 'episodes') {
-          if (this.activeEpisodeIndex - this.columns >= 0) {
-            this.activeEpisodeIndex -= this.columns;
+          const columns = this.episodeColumns();
+          if (this.activeEpisodeIndex >= columns) {
+            this.activeEpisodeIndex -= columns;
           } else {
+            const range = this.episodeRangeButtons?.get(this.activeEpisodeRangeIndex)?.nativeElement;
+            if (range) {
+              range.focus();
+              return;
+            }
             this.activeSection = 'seasons';
           }
+        } else if (this.heroActions?.first) {
+          this.heroActions.first.nativeElement.focus();
+          return;
         }
         break;
       case 'ArrowDown':
         if (this.activeSection === 'seasons') {
-          if (this.selectedSeason && this.selectedSeason.episodes.length > 0) {
-            this.activeSection = 'episodes';
-            this.activeEpisodeIndex = 0;
-          }
+          if (episodes.length) this.activeSection = 'episodes';
         } else {
-          if (this.activeEpisodeIndex + this.columns < (this.selectedSeason?.episodes.length || 0)) {
-            this.activeEpisodeIndex += this.columns;
-          }
+          const next = this.activeEpisodeIndex + this.episodeColumns();
+          if (next < episodes.length) this.activeEpisodeIndex = next;
         }
         break;
       case 'Enter':
-        if (this.activeSection === 'episodes' && this.selectedSeason) {
-          const episode = this.selectedSeason.episodes[this.activeEpisodeIndex];
-          this.playEpisode(episode, this.activeEpisodeIndex);
-        } else if (this.activeSection === 'seasons') {
-          this.activeSection = 'episodes';
-          this.activeEpisodeIndex = 0;
-        }
+        event.preventDefault();
+        if (!episodes.length) break;
+        if (this.activeSection === 'seasons') this.activeSection = 'episodes';
+        else void this.playEpisode(episodes[this.activeEpisodeIndex], this.activeEpisodeIndex);
         break;
     }
     this.scrollToActive();
@@ -470,7 +641,31 @@ export class SeriesComponent implements OnInit, OnDestroy {
   }
 
   openFiltersOnFocus() {
-    if (!this.closingFilters) this.filtersExpanded = true;
+    if (!this.suppressFilterFocus) this.filtersExpanded = true;
+  }
+
+  toggleFilters() {
+    this.filtersExpanded = !this.filtersExpanded;
+    this.focusFilterToggle();
+  }
+
+  private focusFilterToggle() {
+    this.suppressFilterFocus = true;
+    this.filterToggle?.nativeElement.focus();
+    this.suppressFilterFocus = false;
+  }
+
+  handleCatalogToolbarKey(event: KeyboardEvent) {
+    const current = (event.target as HTMLElement).closest<HTMLElement>('a, button');
+    if (!current || event.defaultPrevented) return;
+    if (event.key === 'ArrowDown') {
+      this.filterToggleDown(event);
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const controls = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('a, button'));
+      const step = event.key === 'ArrowRight' ? 1 : -1;
+      event.preventDefault();
+      controls[controls.indexOf(current) + step]?.focus();
+    }
   }
 
   filterToggleDown(event: Event) {
@@ -511,13 +706,48 @@ export class SeriesComponent implements OnInit, OnDestroy {
     return Math.max(1, cards.filter(card => Math.abs(card.nativeElement.getBoundingClientRect().top - top) < 10).length);
   }
 
+  private episodeColumns(): number {
+    const cards = this.episodeCards?.toArray() ?? [];
+    const first = cards[0]?.nativeElement.getBoundingClientRect();
+    if (!first?.width || !first.height) return 4;
+    return cards.filter(card => Math.abs(card.nativeElement.getBoundingClientRect().top - first.top) < 10).length;
+  }
+
+  handleEpisodeRangeKey(event: KeyboardEvent, index: number) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      this.selectEpisodeRange(index);
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      const step = event.key === 'ArrowRight' ? 1 : -1;
+      this.episodeRangeButtons.get(index + step)?.nativeElement.focus();
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      (event.currentTarget as HTMLElement).blur();
+      this.activeSection = event.key === 'ArrowUp' ? 'seasons' : 'episodes';
+      this.scrollToActive();
+    }
+  }
+
+  handleHeroKey(event: KeyboardEvent, index: number) {
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      this.heroActions.get(index + (event.key === 'ArrowRight' ? 1 : -1))?.nativeElement.focus();
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      (event.currentTarget as HTMLElement).blur();
+      this.activeSection = 'seasons';
+      this.scrollToActive();
+    }
+  }
+
   scrollToActive() {
     setTimeout(() => {
       let target;
       if (this.activeSection === 'seasons') {
-        target = this.seasonTabs.toArray()[this.activeSeasonIndex];
+        target = this.seasonTabs?.get(this.activeSeasonIndex);
       } else {
-        target = this.episodeCards.toArray()[this.activeEpisodeIndex];
+        target = this.episodeCards?.get(this.activeEpisodeIndex);
       }
       
       if (target) {

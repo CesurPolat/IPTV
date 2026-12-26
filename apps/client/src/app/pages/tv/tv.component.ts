@@ -88,6 +88,31 @@ export class TvComponent implements OnInit, OnDestroy {
 
   }
 
+  goHome(): void {
+    void this.router.navigate(['/home']);
+  }
+
+  toggleChannelMenu(): void {
+    this.isMenuOpen = !this.isMenuOpen;
+    this.isQualityPanelActive = false;
+    if (this.isMenuOpen) {
+      this.fetchChannels();
+      this.selectedIndex = this.currentChannelIndex;
+      setTimeout(() => this.scrollToSelected(this.currentChannelIndex), 100);
+      this.showPlayerControls = true;
+      this.clearControlsHideTimeout();
+    } else {
+      this.scheduleControlsAutoHide();
+    }
+  }
+
+  selectChannelFromMenu(index: number): void {
+    this.selectedIndex = index;
+    this.changeChannel(index);
+    this.isMenuOpen = false;
+    this.showControlsTemporarily();
+  }
+
   private readOnlyLiveSetting(): boolean {
     try {
       const stored = localStorage.getItem(this.onlyLiveStorageKey);
@@ -410,7 +435,16 @@ export class TvComponent implements OnInit, OnDestroy {
     }
 
     if (event.key == "Backspace") {
-      this.router.navigate(['/home']);
+      this.goHome();
+      return;
+    }
+
+    if (event.key === 'Escape') {
+      if (this.isMenuOpen) {
+        this.toggleChannelMenu();
+      } else {
+        this.goHome();
+      }
       return;
     }
 

@@ -1,35 +1,42 @@
-import { Component } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { Component, HostListener } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
-import { HeaderComponent } from '../header/header.component';
+import { isTvMode } from '../../services/tv-mode';
+import { MobileNavComponent } from '../mobile-nav/mobile-nav.component';
 
 @Component({
   selector: 'app-main-layout',
   standalone: true,
-  imports: [CommonModule, RouterOutlet, HeaderComponent],
+  imports: [RouterOutlet, MobileNavComponent],
   template: `
-    <div class="layout-wrapper">
-      <!-- <app-header></app-header> -->
+    <div class="layout-wrapper" [class.tv-mode]="tvMode">
       <main class="content">
         <router-outlet></router-outlet>
       </main>
+      @if (!tvMode) {
+        <app-mobile-nav></app-mobile-nav>
+      }
     </div>
   `,
   styles: [`
     .layout-wrapper {
+      --mobile-nav-height: 60px;
       min-height: 100vh;
-      background-color: #0f0f0f;
-      color: white;
+      background: var(--bg-base);
+      color: var(--text-primary);
     }
-    .content {
-      padding: 0; /* İçerik padding'i sayfalara bırakıyoruz */
+
+    @media (max-width: 767px) {
+      .layout-wrapper:not(.tv-mode) {
+        padding-bottom: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom, 0px));
+      }
     }
   `]
 })
 export class MainLayoutComponent {
+  tvMode = isTvMode();
 
-    constructor() { 
-        
-    }
-
+  @HostListener('window:resize')
+  updateTvMode(): void {
+    this.tvMode = isTvMode();
+  }
 }

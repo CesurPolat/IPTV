@@ -1,11 +1,11 @@
 :host {
   display: block;
-  color: #f7f7fa;
+  color: var(--text-primary, #f4f4f5);
 }
 .video-container {
   --safe-x: clamp(24px, 4vw, 88px);
-  --muted: #aaaebc;
-  --accent: #f34b62;
+  --muted: var(--text-muted, #a1a1aa);
+  --accent: var(--primary-color, #e50914);
   position: fixed;
   inset: 0;
   width: 100vw;

@@ -1,9 +1,19 @@
-/* You can add global styles to this file, and also import other style files */
 :root {
+    --bg-base: #0b0c10;
+    --bg-surface: #15171e;
+    --bg-surface-hover: #1e212b;
+    --border-subtle: rgba(255,255,255,0.1);
+    --text-primary: #f4f4f5;
+    --text-muted: #a1a1aa;
+    --primary-color: #e50914;
+    --focus-ring: #ffffff;
     --background-color: #141414;
     --text-color: #ffffff;
-    --primary-color: #e50914;
     --secondary-color: #f40612;
+}
+
+*, *::before, *::after {
+    box-sizing: border-box;
 }
 
 body {

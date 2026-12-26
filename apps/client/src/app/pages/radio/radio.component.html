@@ -1,60 +1,81 @@
-<div class="radio-container">
-  <!-- Sol Bölüm: Plak ve Kontroller -->
-  <div class="vinyl-section">
-    <div class="vinyl-wrapper" [class.playing]="isPlaying" [class.changing]="isChanging">
-      <div class="vinyl-disc-shell">
-        <div class="vinyl-disc">
-          <div class="vinyl-label">
-            <img [src]="currentChannel?.poster || 'assets/default-radio.png'" [alt]="currentChannel?.name" class="channel-image">
+<div class="radio-shell" [class.tv-mode]="tvMode">
+  <header class="top-bar">
+    <a class="back-btn" routerLink="/home" aria-label="Ana sayfaya dön">
+      <ng-icon name="matArrowBack" aria-hidden="true"></ng-icon>
+      <span>Ana</span>
+    </a>
+    <div class="title-wrap">
+      <ng-icon name="matRadio" aria-hidden="true"></ng-icon>
+      <h1>Canlı Radyo</h1>
+      <span class="live-pill" [class.active]="isPlaying">
+        <span class="dot" aria-hidden="true"></span>
+        {{ isPlaying ? 'CANLI' : 'DURAKLATILDI' }}
+      </span>
+    </div>
+    <span class="remote-hint" *ngIf="tvMode">▲▼ Kanal · OK Oynat/Duraklat · Geri</span>
+  </header>
+
+  <div class="radio-grid">
+    <!-- Sol Bölüm: Plak ve Kontroller -->
+    <section class="vinyl-section" aria-label="Radyo oynatıcı">
+      <div class="vinyl-wrapper" [class.playing]="isPlaying" [class.changing]="isChanging">
+        <div class="vinyl-disc-shell">
+          <div class="vinyl-disc">
+            <div class="vinyl-label">
+              <img [src]="currentChannel?.poster || 'assets/poster.png'" [alt]="currentChannel?.name || 'Radyo'"
+                class="channel-image" (error)="useFallbackPoster($event)">
+            </div>
           </div>
         </div>
+        <div class="vinyl-arm" aria-hidden="true"></div>
       </div>
-      <div class="vinyl-arm"></div>
-    </div>
 
-    <!-- Hidden audio element for Video.js -->
-    <video #audioPlayer class="video-js" style="display: none;"></video>
+      <video #audioPlayer class="video-js" style="display: none;"></video>
 
-    <div class="playback-controls">
-      <button class="control-btn" (click)="previousChannel()" title="Previous Channel">
-        <ng-icon name="matSkipPrevious" class="emoji-icon"></ng-icon>
-      </button>
-      <button class="control-btn play-pause" (click)="togglePlay()" [title]="isPlaying ? 'Pause' : 'Play'">
-        <ng-icon [name]="isPlaying ? 'matPause' : 'matPlayArrow'" class="emoji-icon"></ng-icon>
-      </button>
-      <button class="control-btn" (click)="nextChannel()" title="Next Channel">
-        <ng-icon name="matSkipNext" class="emoji-icon"></ng-icon>
-      </button>
-    </div>
-
-    <div class="now-playing" *ngIf="currentChannel">
-      <h3>{{ currentChannel.name }}</h3>
-      <p>{{ currentChannel.category }}</p>
-    </div>
-  </div>
-
-  <!-- Sağ Bölüm: Kanal Listesi -->
-  <div class="list-section">
-    <div class="section-title">
-      <h2>Radio Channels</h2>
-    </div>
-    <div class="channel-list" #channelList>
-      <div *ngFor="let channel of channels; let i = index" 
-           class="channel-item" 
-           [id]="'channel-' + i"
-           [class.active]="i === currentChannelIndex"
-           (click)="selectChannel(i)">
-        <img [src]="channel.poster || 'assets/default-radio.png'" [alt]="channel.name" class="list-poster">
-        <div class="channel-info">
-          <span class="channel-name">{{ channel.name }}</span>
-          <span class="channel-cat">{{ channel.category }}</span>
-        </div>
-        <div *ngIf="i === currentChannelIndex && isPlaying" class="playing-indicator">
-          <div class="bar"></div>
-          <div class="bar"></div>
-          <div class="bar"></div>
-        </div>
+      <div class="now-playing" *ngIf="currentChannel">
+        <h2>{{ currentChannel.name }}</h2>
+        <p>{{ currentChannel.category }} · {{ currentChannelIndex + 1 }} / {{ channels.length }}</p>
       </div>
-    </div>
+
+      <div class="playback-controls">
+        <button type="button" class="control-btn" (click)="previousChannel()" aria-label="Önceki kanal">
+          <ng-icon name="matSkipPrevious" aria-hidden="true"></ng-icon>
+        </button>
+        <button type="button" class="control-btn play-pause" (click)="togglePlay()"
+          [attr.aria-label]="isPlaying ? 'Duraklat' : 'Oynat'">
+          <ng-icon [name]="isPlaying ? 'matPause' : 'matPlayArrow'" aria-hidden="true"></ng-icon>
+        </button>
+        <button type="button" class="control-btn" (click)="nextChannel()" aria-label="Sonraki kanal">
+          <ng-icon name="matSkipNext" aria-hidden="true"></ng-icon>
+        </button>
+      </div>
+    </section>
+
+    <!-- Sağ Bölüm: İstasyon Listesi -->
+    <section class="list-section" aria-label="Radyo istasyonları">
+      <div class="list-head">
+        <h2>İstasyonlar</h2>
+        <span class="count-pill">{{ channels.length }} kanal</span>
+      </div>
+
+      <div class="channel-list" #channelList>
+        <button type="button" *ngFor="let channel of channels; let i = index"
+          class="channel-item" [id]="'channel-' + i"
+          [class.active]="i === currentChannelIndex"
+          (click)="selectChannel(i)">
+          <img [src]="channel.poster || 'assets/poster.png'" [alt]="channel.name"
+            class="list-poster" loading="lazy" (error)="useFallbackPoster($event)">
+          <div class="channel-info">
+            <span class="channel-name">{{ channel.name }}</span>
+            <span class="channel-cat">{{ channel.category }}</span>
+          </div>
+          <div *ngIf="i === currentChannelIndex && isPlaying" class="playing-indicator" aria-hidden="true">
+            <span class="bar"></span>
+            <span class="bar"></span>
+            <span class="bar"></span>
+          </div>
+        </button>
+      </div>
+    </section>
   </div>
 </div>

@@ -7,6 +7,13 @@
     </video>
     <div class="play-icon" [class.hidden]="!showPlayIcon || isAdPlaying" (click)="playVideo()"></div>
 
+    <header class="tv-top-bar" *ngIf="!isAdPlaying" [class.hidden]="!showPlayerControls && !isMenuOpen">
+        <button type="button" class="hud-chip" (click)="goHome()" aria-label="Ana sayfaya dön">← Ana</button>
+        <button type="button" class="hud-chip" [class.active]="isMenuOpen" (click)="toggleChannelMenu()" aria-label="Kanal listesini aç veya kapat">
+            ☰ Kanallar <span class="hud-count" *ngIf="channels.length">{{ channels.length }}</span>
+        </button>
+    </header>
+
     <div class="player-controls" *ngIf="!isAdPlaying" [class.menu-open]="isMenuOpen" [class.hidden]="!showPlayerControls">
         <div class="player-meta">
             <span class="live-pill" *ngIf="isLivePlayback"><span class="dot"></span>CANLI</span>
@@ -22,8 +29,7 @@
         </div>
 
         <div class="control-actions">
-            <button type="button" class="control-btn" (click)="togglePlayPause()">
-                <!-- <span class="key">ENTER</span> -->
+            <button type="button" class="control-btn primary-ctrl" (click)="togglePlayPause()">
                 <span class="media-icon" [class.play]="isPlayerPaused" [class.pause]="!isPlayerPaused" aria-hidden="true"></span>
                 <span class="label">{{ isPlayerPaused ? 'Oynat' : 'Duraklat' }}</span>
             </button>
@@ -35,9 +41,8 @@
                 <button type="button" class="quality-inline-btn" (click)="cycleQuality(1)">+</button>
             </div>
         </div>
-
     </div>
-    
+
     <app-archillect-tv *ngIf="isAdPlaying"></app-archillect-tv>
 </div>
 
@@ -49,25 +54,24 @@
     </div>
 </div>
 
-<div class="menu-backdrop" [class.show]="isMenuOpen"></div>
+<div class="menu-backdrop" [class.show]="isMenuOpen" (click)="isMenuOpen && toggleChannelMenu()"></div>
 
 <div class="side-menu" [class.open]="isMenuOpen">
     <div class="menu-content" #menuContent>
-        <h2>Kanal Listesi</h2>
+        <div class="menu-header">
+            <h2>Kanal Listesi</h2>
+            <span class="hud-count">{{ channels.length }} kanal</span>
+        </div>
         <div class="channel-row">
             <ul>
-                <li *ngFor="let channel of channels; let i = index" [class.selected]="i === selectedIndex">
+                <li *ngFor="let channel of channels; let i = index" [class.selected]="i === selectedIndex" (click)="selectChannelFromMenu(i)">
                     <img [src]="channel.poster" [alt]="channel.name">
                     <div class="menu-channel-text">
                         <span class="menu-channel-name">{{ channel.name }}</span>
-                        <span class="menu-channel-show">{{ channel.currentShow || 'Yayin bilgisi yok' }}</span>
+                        <span class="menu-channel-show">{{ channel.currentShow || 'Yayın bilgisi yok' }}</span>
                     </div>
                 </li>
             </ul>
         </div>
     </div>
 </div>
-
-<!-- <div class="version-display" *ngIf="isMenuOpen">
-    v{{ appVersion }}
-</div> -->

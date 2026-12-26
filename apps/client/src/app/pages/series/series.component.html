@@ -1,6 +1,21 @@
 <section class="catalog-tools" *ngIf="!seriesUrl">
-  <div class="filter-heading" [class.collapsed]="!filtersExpanded"><button #filterToggle class="filter-toggle" type="button" [attr.aria-expanded]="filtersExpanded" aria-controls="series-filters" (focus)="openFiltersOnFocus()" (click)="filtersExpanded = true" (keydown.arrowdown)="filterToggleDown($event)">Filtreler <span aria-hidden="true">{{filtersExpanded ? '▴' : '▾'}}</span></button>
+  <div class="filter-heading" [class.collapsed]="!filtersExpanded">
+    <div class="heading-left" (keydown)="handleCatalogToolbarKey($event)">
+      <a class="home-back" routerLink="/home" aria-label="Ana sayfaya dön">← Ana</a>
+      <div class="catalog-switcher" role="group" aria-label="Dizi kataloğu">
+        <button type="button" [attr.aria-pressed]="archiveMode" (click)="switchCatalogMode(true)">Keşfet</button>
+        <button type="button" [attr.aria-pressed]="!archiveMode" (click)="switchCatalogMode(false)">Koleksiyonlar</button>
+      </div>
+      <button #filterToggle class="filter-toggle" type="button" [attr.aria-expanded]="filtersExpanded" aria-controls="series-filters"
+        (focus)="openFiltersOnFocus()" (pointerdown)="$event.preventDefault()" (click)="toggleFilters()">
+        Filtreler <span aria-hidden="true">{{filtersExpanded ? '▴' : '▾'}}</span>
+      </button>
+    </div>
     <p><kbd>↑ ↓ ← →</kbd> Gezin <kbd>Enter</kbd> Seç <kbd>Geri</kbd> Kapat</p>
+  </div>
+  <div class="active-filters" *ngIf="archiveMode && !filtersExpanded" role="group" aria-label="Etkin filtreler">
+    <span *ngFor="let chip of archiveFilterChips">{{chip}}</span>
+    <button *ngIf="hasActiveArchiveFilters" type="button" (click)="clearArchiveFilters()">Temizle</button>
   </div>
   <form id="series-filters" class="filter-grid" [hidden]="!filtersExpanded" (ngSubmit)="searchArchive()" (keydown)="handleFilterKey($event)" (focusin)="rememberFilterFocus()" aria-label="Dizi arama filtreleri">
     <label class="query-field">Dizi adı<input #filterControl name="q" [(ngModel)]="archiveQuery.q" maxlength="200" placeholder="Bir dizi adı yaz...">
@@ -10,11 +25,11 @@
       [selectedValues]="archiveQuery.genres" (selectionChange)="archiveQuery.genres = $event" />
     <app-series-filter #filterControl label="Platform" [options]="[{value: '', label: 'Tümü'}].concat(filterOptions.platforms)"
       [selectedValues]="[archiveQuery.platform]" (selectionChange)="archiveQuery.platform = $event[0] || ''" />
-    <app-series-filter #filterControl label="Ses / Dil" [options]="[{value: '', label: 'Tümü'}, {value: 'dublaj', label: 'Dublajlı'}, {value: 'altyazi', label: 'Altyazılı'}]"
+    <app-series-filter #filterControl label="Ses / Dil" [options]="kindOptions"
       [selectedValues]="[archiveQuery.kind]" (selectionChange)="archiveQuery.kind = $event[0] || ''" />
-    <app-series-filter #filterControl label="Sıralama" [options]="[{value: 'popular', label: 'En çok izlenen'}, {value: 'new', label: 'En yeni'}, {value: 'rating', label: 'En yüksek puan'}]"
+    <app-series-filter #filterControl label="Sıralama" [options]="sortOptions"
       [selectedValues]="[archiveQuery.sort]" (selectionChange)="archiveQuery.sort = $event[0] || 'popular'" />
-    <app-series-filter #filterControl label="Görünüm" [options]="[{value: 'grid', label: 'Izgara'}, {value: 'list', label: 'Liste'}]"
+    <app-series-filter #filterControl label="Görünüm" [options]="viewOptions"
       [selectedValues]="[archiveQuery.view]" (selectionChange)="archiveQuery.view = $event[0] || 'grid'" />
     <div class="filter-actions">
       <button #filterControl class="apply-filters" type="submit" [disabled]="isLoading">Dizileri göster <span aria-hidden="true">→</span></button>
@@ -26,12 +41,22 @@
 <section class="catalog-page continue-page" *ngIf="!seriesUrl && continueWatching.length">
   <h2>Kaldığın yerden devam</h2>
   <div class="collection-items">
-    <button type="button" class="catalog-card continue-card" *ngFor="let item of continueWatching; let i = index"
-      #continueCard [disabled]="continueLoading" (click)="resumeSeries(item)" (keydown)="handleContinueKey($event, i)">
-      <img *ngIf="item.image; else continueNoPoster" [src]="item.image" [alt]="item.name" loading="lazy">
-      <ng-template #continueNoPoster><div class="poster-placeholder">{{item.name}}</div></ng-template>
-      <div class="catalog-card-info"><h3>{{item.name}}</h3><p>{{item.season}}. Sezon · {{item.episode}}. Bölüm</p><p>Devam et</p></div>
-    </button>
+    <div class="continue-item" *ngFor="let item of continueWatching; let i = index; trackBy: trackContinueItem">
+      <button type="button" class="catalog-card continue-card"
+        #continueCard [disabled]="continueLoading"
+        (click)="onContinueClick(item)"
+        (pointerdown)="startContinueLongPress(item)"
+        (pointerup)="cancelContinueLongPress()"
+        (pointerleave)="cancelContinueLongPress()"
+        (pointercancel)="cancelContinueLongPress()"
+        (contextmenu)="openContinueMenu(item, $event)"
+        (keydown)="handleContinueKey($event, i)"
+        (keyup)="handleContinueKeyUp($event, i)">
+        <img *ngIf="item.image; else continueNoPoster" [src]="item.image" [alt]="item.name" loading="lazy">
+        <ng-template #continueNoPoster><div class="poster-placeholder">{{item.name}}</div></ng-template>
+        <div class="catalog-card-info"><h3>{{item.name}}</h3><p>{{item.season}}. Sezon · {{item.episode}}. Bölüm</p><p>Basılı tut · Seçenekler</p></div>
+      </button>
+    </div>
   </div>
   <p *ngIf="continueLoading" role="status">Bölüm açılıyor...</p>
   <p *ngIf="continueError" role="alert">{{continueError}}</p>
@@ -95,38 +120,57 @@
 
   <div class="content">
     <div class="series-header">
-      <!-- <div class="poster">
-        <img [src]="seriesData.image" [alt]="seriesData.name">
-      </div> -->
       <div class="info">
         <button type="button" class="catalog-back" (click)="goBack()">← Geri</button>
         <h1>{{seriesData.name}}</h1>
         <p class="description">{{seriesData.description}}</p>
+        <div class="hero-actions" *ngIf="currentSeriesProgress || seasons[0]?.episodes?.length">
+          <ng-container *ngIf="currentSeriesProgress as saved; else startSeries">
+            <button #heroAction type="button" class="hero-primary" [disabled]="continueLoading"
+              (click)="resumeSeries(saved)" (keydown)="handleHeroKey($event, 0)">▶ Devam Et · S{{saved.season}} B{{saved.episode}}</button>
+            <button #heroAction type="button" *ngIf="seasons[0]?.episodes?.length" [disabled]="continueLoading"
+              (click)="playFirstEpisode()" (keydown)="handleHeroKey($event, 1)">1. Bölümden Başla</button>
+          </ng-container>
+          <ng-template #startSeries>
+            <button #heroAction type="button" class="hero-primary"
+              (click)="playFirstEpisode()" (keydown)="handleHeroKey($event, 0)">▶ 1. Bölümü İzle</button>
+          </ng-template>
+        </div>
+        <p *ngIf="continueLoading" role="status">Bölüm açılıyor...</p>
+        <p *ngIf="continueError" role="alert">{{continueError}}</p>
       </div>
     </div>
 
     <div class="seasons-nav">
-      <div class="season-tab" 
+      <div class="season-tab"
            *ngFor="let season of seasons; let i = index"
            #seasonTab
            [class.active]="activeSection === 'seasons' && activeSeasonIndex === i"
            [class.selected]="selectedSeason === season"
            (click)="selectSeason(i)">
-        {{season.name}}
+        {{season.name}} ({{season.episodes.length}})
       </div>
     </div>
 
     <p *ngIf="playbackError" role="alert">{{playbackError}}</p>
 
+    <div class="episode-ranges" *ngIf="episodeRanges.length" role="group" aria-label="Bölüm aralıkları">
+      <button #episodeRange type="button" *ngFor="let range of episodeRanges; let i = index"
+        [attr.aria-pressed]="activeEpisodeRangeIndex === i" (click)="selectEpisodeRange(i)"
+        (keydown)="handleEpisodeRangeKey($event, i)">{{range}}</button>
+    </div>
+
     <div class="episodes-grid">
-      <div class="episode-card" 
-           *ngFor="let episode of selectedSeason?.episodes; let i = index"
+      <div class="episode-card"
+           *ngFor="let episode of visibleEpisodes; let i = index"
            #episodeCard
            [class.active]="activeSection === 'episodes' && activeEpisodeIndex === i"
+           [class.resume-episode]="isResumeEpisode(episode)"
            (click)="playEpisode(episode, i)">
         <div class="ep-thumbnail">
           <img [src]="seriesData.image" alt="Episode thumb">
           <div class="play-overlay">▶</div>
+          <span class="resume-badge" *ngIf="isResumeEpisode(episode)">Kaldığın yer</span>
         </div>
         <div class="ep-info">
           <h3>{{episode.name}}</h3>
@@ -142,3 +186,11 @@
   <div class="spinner"></div>
   <p>{{seriesUrl ? 'Dizi detayları yükleniyor...' : archiveMode ? 'Diziler aranıyor...' : 'Koleksiyonlar yükleniyor...'}}</p>
 </div>
+
+<app-continue-actions
+  [item]="activeContinueMenu"
+  (resume)="activeContinueMenu = null; resumeSeries($event)"
+  (openDetail)="openContinueSeries($event)"
+  (remove)="removeContinueWatching($event)"
+  (close)="activeContinueMenu = null">
+</app-continue-actions>
