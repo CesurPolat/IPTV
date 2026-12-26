@@ -1,9 +1,12 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
+using System.Net;
 using Application.Abstractions;
 using Application.DTOs;
 using Domain.Enums;
 using IPTVAPI.Application.Abstractions;
 using IPTVAPI.Services;
+using IPTVAPI.Infrastructure.Services.Streaming;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -14,6 +17,59 @@ namespace Shortizle.Tests;
 [TestClass]
 public class AutoRecordingHostedServiceTests
 {
+    [TestMethod]
+    public async Task CountsSegmentHttpFailuresButDoesNotCountCancellation()
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var failure = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failures = 0L;
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, active) =>
+        {
+            if (instrument.Meter.Name == "IPTV.Streaming" && instrument.Name == "iptv.recording.segment.failures")
+                active.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<long>((_, count, tags, _) =>
+        {
+            Interlocked.Add(ref failures, count);
+            foreach (var tag in tags)
+                if (tag.Key == "stage") failure.TrySetResult((string?)tag.Value);
+        });
+        listener.Start();
+
+        using var requests = new SegmentRequests();
+        using var client = new HttpClient(requests);
+        var storage = new RecordingStorage();
+        storage.FinishFlush.SetResult();
+        var recorder = new HlsDownloaderService(NullLogger<HlsDownloaderService>.Instance, storage,
+            sourceRefreshResolver: null, httpClient: client, channelId: "channel-a");
+        await recorder.StartAsync("https://example.invalid/channel.m3u8", "ChannelA", deadline.Token);
+        Assert.AreEqual("download", await failure.Task.WaitAsync(deadline.Token));
+        await requests.SecondSegmentStarted.Task.WaitAsync(deadline.Token);
+        await recorder.StopAsync(deadline.Token);
+        await recorder.Completion.WaitAsync(deadline.Token);
+        Assert.AreEqual(1L, failures);
+    }
+
+    private sealed class SegmentRequests : HttpMessageHandler
+    {
+        public TaskCompletionSource SecondSegmentStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath == "/channel.m3u8")
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("#EXTM3U\n#EXTINF:5,\nfirst.ts\n#EXTINF:5,\nsecond.ts")
+                };
+            if (request.RequestUri.AbsolutePath == "/first.ts")
+                return new HttpResponseMessage(HttpStatusCode.Forbidden);
+            SecondSegmentStarted.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            throw new InvalidOperationException("Expected the recording request to be canceled.");
+        }
+    }
+
     [TestMethod]
     public async Task StopsBothChannelsAndWaitsForOneFinalFlushPerChannel()
     {

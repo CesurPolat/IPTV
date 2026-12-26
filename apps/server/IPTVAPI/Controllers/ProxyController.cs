@@ -7,18 +7,15 @@ using Microsoft.AspNetCore.Mvc;
 using System.Net;
 using System.Web;
 using System.Text;
+using System.Diagnostics;
+using Infrastructure.Services.Streaming;
 
 namespace IPTVAPI.Controllers
 {
     [ApiController]
     [Route("[controller]")]
-    public class ProxyController : ControllerBase
+    public class ProxyController(ILogger<ProxyController> logger) : ControllerBase
     {
-
-        public ProxyController()
-        {
-
-        }
 
         [Route("{*url}")]
         [HttpGet]
@@ -29,6 +26,44 @@ namespace IPTVAPI.Controllers
         [HttpOptions]
         [HttpPatch]
         public async Task<IActionResult> GetAllAsync(string url, string? referer = null, ConnectionMode connectionMode = ConnectionMode.HTTP, ProxyMode mode = ProxyMode.NONE)
+        {
+            var start = Stopwatch.GetTimestamp();
+            var transport = connectionMode switch
+            {
+                ConnectionMode.BROWSER => "browser",
+                ConnectionMode.FLARESOLVERR => "flaresolverr",
+                _ => "http"
+            };
+            var outcome = "success";
+            try
+            {
+                var (result, status) = await ForwardAsync(url, referer, connectionMode, mode);
+                if (status >= 400 && !HttpContext.RequestAborted.IsCancellationRequested)
+                {
+                    outcome = "failure";
+                    logger.LogWarning("Media proxy returned HTTP {UpstreamStatus} via {Transport} after {ElapsedMs} ms",
+                        status, transport, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                }
+                return result;
+            }
+            catch (Exception error)
+            {
+                outcome = "failure";
+                if (!HttpContext.RequestAborted.IsCancellationRequested)
+                    logger.LogWarning("Media proxy failed via {Transport} with {ErrorType} after {ElapsedMs} ms",
+                        transport, error.GetType().Name, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                throw;
+            }
+            finally
+            {
+                if (!HttpContext.RequestAborted.IsCancellationRequested)
+                    StreamingMetrics.ProxyDuration.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds,
+                        new("outcome", outcome), new("transport", transport));
+            }
+        }
+
+        private async Task<(IActionResult Result, int UpstreamStatus)> ForwardAsync(
+            string url, string? referer, ConnectionMode connectionMode, ProxyMode mode)
         {
             url = HttpUtility.UrlDecode(url, System.Text.Encoding.UTF8);
             referer = HttpUtility.UrlDecode(referer ?? string.Empty, System.Text.Encoding.UTF8);
@@ -79,16 +114,17 @@ namespace IPTVAPI.Controllers
             }
 
             var mediaType = response.MediaType;
+            var upstreamStatus = (int)response.StatusCode;
 
             if (mode == ProxyMode.DIZIPAL_DIRECT || requestMethod == RequestType.HEAD)
-                return StatusCode((int)response.StatusCode, response.Content);
+                return (StatusCode(upstreamStatus, response.Content), upstreamStatus);
 
             if (mediaType == "application/vnd.apple.mpegurl" || (mode >= ProxyMode.DIZIPAL_MASTER && mode <= ProxyMode.DIZIPAL_PLAYLIST))
             {
                 var contentString = await response.ReadAsStringAsync();
 
                 if (!contentString.IsHLSContent())
-                    return Content(contentString, mediaType ?? "text/plain");
+                    return (Content(contentString, mediaType ?? "text/plain"), upstreamStatus);
 
                 string hlsResult;
                 if (contentString.IsMediaPlaylist())
@@ -96,10 +132,10 @@ namespace IPTVAPI.Controllers
                 else
                     hlsResult = contentString.SetBaseUrl($"{ConfigHelper.APIUrl}Proxy/{HttpUtility.UrlEncode(baseUrl)}", referer, connectionMode, mode);
 
-                return Content(hlsResult, "application/vnd.apple.mpegurl");
+                return (Content(hlsResult, "application/vnd.apple.mpegurl"), upstreamStatus);
             }
 
-            return StatusCode((int)response.StatusCode, response.Content);
+            return (StatusCode(upstreamStatus, response.Content), upstreamStatus);
         }
     }
 }

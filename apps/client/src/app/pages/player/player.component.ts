@@ -7,6 +7,7 @@ import { NavigationService } from '../../services/navigation.service';
 import { TvChannelsService } from '../../services/tv-channels.service';
 import { Subscription } from 'rxjs';
 import { SeriesProgressService } from '../../services/series-progress.service';
+import { PlaybackTiming } from '../../services/playback-timing';
 
 type HlsResponseHook = (request: { uri?: string; url?: string; status?: number; aborted?: boolean },
   error: unknown, response?: { statusCode?: number; status?: number }) => void;
@@ -74,6 +75,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
   private generation = 0;
   private destroyed = false;
   private currentUrl = '';
+  private readonly playbackTiming = new PlaybackTiming('series');
   private controlsTimeout?: ReturnType<typeof setTimeout>;
   private selectorFocusTimeout?: ReturnType<typeof setTimeout>;
 
@@ -141,6 +143,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.playbackTiming.cancel();
     this.detachAudioTracks();
     this.hls?.destroy();
     this.hls = undefined;
@@ -681,6 +684,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     this.hls = undefined;
     this.detachHlsResponseHook();
     this.currentUrl = url;
+    this.playbackTiming.begin();
     if (this.isShortizleSource()) void this.loadAudioGroups(url);
     this.hasPlayedVideo = false;
     this.playbackWanted = true;
@@ -688,9 +692,6 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     this.duration = 0;
     this.isPlaying = false;
     const type = this.getVideoType(url);
-    if (type === 'application/x-mpegURL') {
-      console.info('[Player] Master m3u8:', url);
-    }
 
     if (this.player) {
       // Reuse the video element: dispose() removes it from the DOM.
@@ -745,10 +746,14 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     });
     this.player.on('waiting', () => this.watchForStall());
     this.player.on('stalled', () => this.watchForStall());
-    this.player.on('playing', () => { this.confirmPlayback(); this.cdr.detectChanges(); });
+    this.player.on('playing', () => {
+      this.playbackTiming.playing(this.player.el?.()?.querySelector('video'));
+      this.confirmPlayback();
+      this.cdr.detectChanges();
+    });
     this.player.on('error', () => {
       const error = this.player.error?.();
-      console.warn('[Player] Kaynak oynatılamıyor:', { code: error?.code, message: error?.message, master: this.currentUrl });
+      if (!this.hls) this.playbackTiming.error(error?.code);
       // HLS.js handles its own retries and reports fatal errors separately.
       if (!this.hls) void this.recoverSource();
     });
@@ -922,7 +927,10 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     hls.on(Hls.Events.ERROR, (_event, data) => {
       if (this.destroyed || generation !== this.generation || this.hls !== hls) return;
       console.warn('[Player] HLS:', { source: this.sourceNumber, details: data.details, fatal: data.fatal });
-      if (data.fatal) void this.recoverSource();
+      if (data.fatal) {
+        this.playbackTiming.error();
+        void this.recoverSource();
+      }
       else this.watchForStall();
     });
     hls.on(Hls.Events.MANIFEST_PARSED, () => {

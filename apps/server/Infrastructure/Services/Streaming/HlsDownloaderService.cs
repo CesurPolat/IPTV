@@ -1,5 +1,7 @@
 using IPTVAPI.Application.Abstractions;
+using Infrastructure.Services.Streaming;
 using Microsoft.Extensions.Logging;
+using System.Diagnostics;
 using System.Net;
 using System.Threading;
 
@@ -14,6 +16,7 @@ public class HlsDownloaderService : IHlsDownloaderService
     private readonly ILogger<HlsDownloaderService> _logger;
     private readonly IHlsRecordingStorageService _recordingStorageService;
     private readonly Func<string, CancellationToken, Task<string?>>? _sourceRefreshResolver;
+    private readonly string _channelId;
     private readonly SemaphoreSlim _stateLock = new(1, 1);
     private readonly HashSet<string> _downloadedSegments = new(StringComparer.OrdinalIgnoreCase);
 
@@ -39,11 +42,12 @@ public class HlsDownloaderService : IHlsDownloaderService
         ILogger<HlsDownloaderService> logger,
         IHlsRecordingStorageService recordingStorageService,
         Func<string, CancellationToken, Task<string?>>? sourceRefreshResolver,
-        HttpClient? httpClient = null)
+        HttpClient? httpClient = null, string? channelId = null)
     {
         _logger = logger;
         _recordingStorageService = recordingStorageService;
         _sourceRefreshResolver = sourceRefreshResolver;
+        _channelId = string.IsNullOrWhiteSpace(channelId) ? "manual" : channelId;
         _httpClient = httpClient ?? new HttpClient();
         _httpClient.DefaultRequestHeaders.TryAddWithoutValidation(
             "User-Agent",
@@ -81,7 +85,7 @@ public class HlsDownloaderService : IHlsDownloaderService
             var recordingToken = _recordingCts.Token;
             IsRecording = true;
 
-            Log($"Recording started. Output: {CurrentOutputDirectory}");
+            _logger.LogInformation("Recording started for {ChannelId}", _channelId);
             Completion = Task.Run(() => RunAsync(recordingToken), CancellationToken.None);
 
             return CurrentOutputDirectory;
@@ -171,7 +175,7 @@ public class HlsDownloaderService : IHlsDownloaderService
                     if (!string.IsNullOrEmpty(firstVariant))
                     {
                         _playlistUrl = firstVariant;
-                        Log($"Master playlist detected. Switched to first variant: {_playlistUrl}");
+                        Log("Master playlist detected. Switched to first variant.");
                         continue;
                     }
 
@@ -228,7 +232,7 @@ public class HlsDownloaderService : IHlsDownloaderService
         }
         catch (Exception ex)
         {
-            Log($"Critical error: {ex.Message}");
+            _logger.LogError("Recording loop failed for {ChannelId} with {ErrorType}", _channelId, ex.GetType().Name);
         }
         finally
         {
@@ -240,7 +244,7 @@ public class HlsDownloaderService : IHlsDownloaderService
                 }
                 catch (Exception ex)
                 {
-                    Log($"Final recording flush failed: {ex.Message}");
+                    _logger.LogWarning("Final recording flush failed for {ChannelId} with {ErrorType}", _channelId, ex.GetType().Name);
                 }
             }
 
@@ -287,10 +291,10 @@ public class HlsDownloaderService : IHlsDownloaderService
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            Log($"Playlist request error: {ex.Message}");
+            Log($"Playlist request error: {ex.GetType().Name}");
             return new PlaylistFetchResult
             {
-                FailureReason = ex.Message
+                FailureReason = ex.GetType().Name
             };
         }
     }
@@ -361,14 +365,18 @@ public class HlsDownloaderService : IHlsDownloaderService
 
     private async Task<SegmentDownloadResult> DownloadSegmentAsync(string segmentUrl, string segmentFileName, CancellationToken ct)
     {
+        var started = Stopwatch.GetTimestamp();
+        var stage = "download";
+        int? httpStatus = null;
         try
         {
             using var response = await _httpClient.GetAsync(segmentUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+            httpStatus = (int)response.StatusCode;
 
             if (!response.IsSuccessStatusCode)
             {
                 var reason = $"segment request returned {(int)response.StatusCode} ({response.StatusCode})";
-                Log(reason);
+                RecordSegmentFailure(started, stage, httpStatus, "http_error");
 
                 return new SegmentDownloadResult
                 {
@@ -378,29 +386,40 @@ public class HlsDownloaderService : IHlsDownloaderService
                 };
             }
 
-            response.EnsureSuccessStatusCode();
-
             await using var inputStream = await response.Content.ReadAsStreamAsync(ct);
+            stage = "storage_write";
             if (string.IsNullOrWhiteSpace(_recordingSessionName))
                 throw new InvalidOperationException("Recording session was not initialized.");
 
             await _recordingStorageService.SaveSegmentAsync(_recordingSessionName, segmentFileName, inputStream, ct);
 
+            StreamingMetrics.SegmentDuration.Record(Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                new KeyValuePair<string, object?>("outcome", "success"));
             return new SegmentDownloadResult { Success = true };
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             return new SegmentDownloadResult { Success = false };
         }
         catch (Exception ex)
         {
-            Log($"Segment download failed: {ex.Message}");
+            var error = ex is OperationCanceledException ? "timeout" : ex.GetType().Name;
+            RecordSegmentFailure(started, stage, httpStatus, error);
             return new SegmentDownloadResult
             {
                 Success = false,
-                FailureReason = ex.Message
+                FailureReason = $"{stage} failed with {error}"
             };
         }
+    }
+
+    private void RecordSegmentFailure(long started, string stage, int? status, string error)
+    {
+        var elapsedMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        StreamingMetrics.SegmentDuration.Record(elapsedMs, new("outcome", "failure"), new("stage", stage));
+        StreamingMetrics.SegmentFailures.Add(1, new KeyValuePair<string, object?>("stage", stage));
+        _logger.LogWarning("Recording segment failed for {ChannelId} at {Stage} with HTTP {HttpStatus} and {ErrorCode} after {ElapsedMs} ms",
+            _channelId, stage, status, error, elapsedMs);
     }
 
     private async Task<bool> TryRefreshSourceAsync(string reason, CancellationToken ct)
@@ -431,7 +450,7 @@ public class HlsDownloaderService : IHlsDownloaderService
             _playlistUrl = refreshedSource;
             _downloadedSegments.Clear();
 
-            Log($"Source URL refreshed successfully. Auto-restart will continue with new URL: {_playlistUrl}");
+            Log("Source URL refreshed successfully.");
             return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -440,7 +459,7 @@ public class HlsDownloaderService : IHlsDownloaderService
         }
         catch (Exception ex)
         {
-            Log($"Source refresh failed: {ex.Message}");
+            Log($"Source refresh failed: {ex.GetType().Name}");
             return false;
         }
     }

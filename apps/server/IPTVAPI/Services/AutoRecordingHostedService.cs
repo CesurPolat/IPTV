@@ -16,6 +16,7 @@ public sealed class AutoRecordingHostedService(
     ILoggerFactory loggerFactory,
     ILogger<AutoRecordingHostedService> logger) : BackgroundService
 {
+    public const string HttpClientName = "IPTV.Recording";
     private readonly ConcurrentDictionary<ContentDTO, byte> _activeChannels = new();
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -65,9 +66,9 @@ public sealed class AutoRecordingHostedService(
         _activeChannels.TryAdd(channel, 0);
         try
         {
-            using var client = httpClients.CreateClient();
+            using var client = httpClients.CreateClient(HttpClientName);
             var recorder = new HlsDownloaderService(loggerFactory.CreateLogger<HlsDownloaderService>(),
-                storage, (_, cancellationToken) => RefreshSourceAsync(channel.ChannelId, cancellationToken), client);
+                storage, (_, cancellationToken) => RefreshSourceAsync(channel.ChannelId, cancellationToken), client, channel.ChannelId);
             await recorder.StartAsync(channel.Source, channel.Name, stoppingToken);
             logger.LogInformation("Auto recording started for {ChannelName}", channel.Name);
             await recorder.Completion;

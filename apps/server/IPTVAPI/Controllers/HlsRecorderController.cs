@@ -66,6 +66,7 @@ public class HlsRecorderController : ControllerBase
     }
 
     [HttpGet("{recordingName}/index.m3u8")]
+    [IPTVAPI.Services.RecordingPlaybackTelemetry]
     public async Task<IActionResult> GetLivePlaylist(
         string recordingName,
         [FromQuery] bool includeAllSegments = false,
@@ -178,6 +179,7 @@ public class HlsRecorderController : ControllerBase
     }
 
     [HttpGet("{recordingName}/{fileName}")]
+    [IPTVAPI.Services.RecordingPlaybackTelemetry]
     public async Task<IActionResult> GetLiveSegment(string recordingName, string fileName, CancellationToken ct = default)
     {
         if (!fileName.EndsWith(".ts", StringComparison.OrdinalIgnoreCase))

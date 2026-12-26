@@ -21,6 +21,7 @@ describe('Automatic next episode', () => {
     ] }
   ] };
   beforeEach(async () => {
+    spyOn(window, 'fetch').and.resolveTo(new Response());
     localStorage.removeItem('player_preferred_audio_group_v1');
     params = new BehaviorSubject<Record<string, string>>({ url: 'https://api.example/current.m3u8', series, season: '1', episode: '1' });
     service = jasmine.createSpyObj('TvChannelsService', ['getSeriesDetails', 'getVideoUrl', 'getAlternativeSource', 'getAudioOptions']);

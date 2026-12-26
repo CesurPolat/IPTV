@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using System.Diagnostics.Metrics;
 using System.Net;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -48,6 +49,21 @@ public sealed class ShortizleTests
         public DateTimeOffset Now = DateTimeOffset.UtcNow;
         public override DateTimeOffset GetUtcNow() => Now;
     }
+    private sealed class ExpirationClock : TimeProvider, ITimer
+    {
+        public DateTimeOffset Now = DateTimeOffset.UtcNow;
+        private TimerCallback? _tick;
+        public override DateTimeOffset GetUtcNow() => Now;
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _tick = callback;
+            return this;
+        }
+        public void RunCleanup() => _tick!(null);
+        public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+        public void Dispose() { }
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
     private static async Task<ShortizleException> Error(string code, Func<Task> action)
     {
         try { await action(); Assert.Fail("Expected " + code); }
@@ -55,6 +71,58 @@ public sealed class ShortizleTests
         throw new Exception("Unreachable");
     }
     private static string Id(string line) => line.Split('/').Last();
+
+    [TestMethod]
+    public async Task MeasuresResolutionActualSwitchesAndSessionExpirySeparately()
+    {
+        var durations = new List<(string Name, string? Outcome)>();
+        var counts = new Dictionary<string, long>();
+        using var listener = new MeterListener();
+        listener.InstrumentPublished = (instrument, active) =>
+        {
+            if (instrument.Meter.Name == "IPTV.Streaming" && instrument.Name.StartsWith("iptv.playback."))
+                active.EnableMeasurementEvents(instrument);
+        };
+        listener.SetMeasurementEventCallback<double>((instrument, elapsed, tags, _) =>
+        {
+            Assert.IsGreaterThanOrEqualTo(0d, elapsed);
+            string? outcome = null;
+            foreach (var tag in tags)
+                if (tag.Key == "outcome") outcome = (string?)tag.Value;
+            durations.Add((instrument.Name, outcome));
+        });
+        listener.SetMeasurementEventCallback<long>((instrument, count, _, _) =>
+            counts[instrument.Name] = counts.GetValueOrDefault(instrument.Name) + count);
+        listener.Start();
+
+        var clock = new ExpirationClock();
+        using var service = new ShortizleService(() => Client(request => request.RequestUri == Episode
+            ? Response(Page($"[{{\"url\":\"{Master}\"}}]"))
+            : Response("#EXTM3U\n#EXTINF:10,\nsegment.ts", "application/vnd.apple.mpegurl")), clock);
+        var id = await service.ResolveAsync(Episode, default);
+        await Error("source_not_found", () => service.SwitchSourceAsync(id, 0, default, sourceNumber: 2, group: "main"));
+        Assert.AreEqual(1, await service.SwitchSourceAsync(id, 0, default, sourceNumber: 1, group: "main"));
+        Assert.AreEqual(1, await service.SwitchSourceAsync(id, 0, default, sourceNumber: 1, group: "main"));
+
+        clock.Now += TimeSpan.FromMinutes(31);
+        await Error("session_expired", () => service.GetAudioOptionsAsync(id, default));
+        clock.RunCleanup();
+        clock.RunCleanup();
+        await Error("session_expired", () => service.GetAudioOptionsAsync(id, default));
+
+        using var failing = new ShortizleService(() => Client(_ => Response("denied", status: HttpStatusCode.Forbidden)), clock);
+        await Error("access_denied", () => failing.ResolveAsync(Episode, default));
+
+        CollectionAssert.AreEqual(new[]
+        {
+            ("iptv.playback.source.resolve.duration", "success"),
+            ("iptv.playback.source.switch.duration", "failure"),
+            ("iptv.playback.source.switch.duration", "success"),
+            ("iptv.playback.source.resolve.duration", "failure")
+        }, durations.ToArray());
+        Assert.AreEqual(1L, counts["iptv.playback.session.expired"]);
+        Assert.AreEqual(2L, counts["iptv.playback.session.expired_requests"]);
+    }
 
     [TestMethod]
     public async Task PrefersDubbingAndAllowsExplicitLanguageSwitch()

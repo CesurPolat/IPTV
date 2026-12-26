@@ -1,4 +1,5 @@
 using System.Net.Http;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using System.Web;
@@ -7,12 +8,40 @@ using Application.Abstractions;
 using Application.Helpers;
 using Domain.Entities;
 using Infrastructure.Services.Proxy;
+using Infrastructure.Services.Streaming;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Infrastructure.Services.Scraping;
 
-public sealed class ChannelSourceResolver : IChannelSourceResolver
+public sealed class ChannelSourceResolver(ILogger<ChannelSourceResolver>? logger = null) : IChannelSourceResolver
 {
     public async Task<string> ResolveAsync(Content channel, CancellationToken cancellationToken = default)
+    {
+        var start = Stopwatch.GetTimestamp();
+        var outcome = "success";
+        try
+        {
+            return await ResolveSourceAsync(channel, cancellationToken);
+        }
+        catch (Exception error)
+        {
+            outcome = "failure";
+            if (!cancellationToken.IsCancellationRequested)
+                (logger ?? NullLogger<ChannelSourceResolver>.Instance).LogWarning(
+                    "Channel source resolution failed for {ChannelId} with {ErrorType} after {ElapsedMs} ms",
+                    channel.ChannelId, error.GetType().Name, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            throw;
+        }
+        finally
+        {
+            if (!cancellationToken.IsCancellationRequested)
+                StreamingMetrics.SourceResolutionDuration.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds,
+                    new("outcome", outcome), new("provider", "channel"));
+        }
+    }
+
+    private static async Task<string> ResolveSourceAsync(Content channel, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var source = JsonSerializer.SerializeToElement(channel.Source);

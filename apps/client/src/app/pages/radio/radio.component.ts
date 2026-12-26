@@ -7,6 +7,7 @@ import videojs from 'video.js';
 import Player from 'video.js/dist/types/player';
 import { Channel } from '../../services/tv-channels.service';
 import { isTvMode } from '../../services/tv-mode';
+import { PlaybackTiming } from '../../services/playback-timing';
 
 @Component({
   selector: 'app-radio',
@@ -19,6 +20,7 @@ import { isTvMode } from '../../services/tv-mode';
 export class RadioComponent implements OnInit, OnDestroy, AfterViewInit {
   @ViewChild('channelList') channelList?: ElementRef<HTMLElement>;
   @ViewChild('audioPlayer', { static: false }) audioPlayerRef?: ElementRef<HTMLVideoElement>;
+  private readonly playbackTiming = new PlaybackTiming('radio');
 
   player: Player | null = null;
   tvMode = false;
@@ -149,6 +151,7 @@ export class RadioComponent implements OnInit, OnDestroy, AfterViewInit {
     if (this.isPlaying) {
       this.player.pause();
     } else {
+      this.playbackTiming.begin();
       this.player.src(this.buildSource(this.currentChannel));
       const playPromise = this.player.play();
       if (playPromise !== undefined) {
@@ -200,9 +203,10 @@ export class RadioComponent implements OnInit, OnDestroy, AfterViewInit {
     });
 
     this.player.on('play', () => { this.isPlaying = true; });
+    this.player.on('playing', () => this.playbackTiming.playing());
     this.player.on('pause', () => { this.isPlaying = false; });
     this.player.on('error', () => {
-      console.error('Video.js error', this.player?.error());
+      this.playbackTiming.error(this.player?.error()?.code);
       this.isPlaying = false;
     });
   }
@@ -210,6 +214,7 @@ export class RadioComponent implements OnInit, OnDestroy, AfterViewInit {
   private startFromBeginning(): void {
     if (!this.player || !this.currentChannel) return;
 
+    this.playbackTiming.begin();
     this.player.src(this.buildSource(this.currentChannel));
     this.player.currentTime(0);
 
@@ -226,6 +231,8 @@ export class RadioComponent implements OnInit, OnDestroy, AfterViewInit {
     if (!this.player || !this.currentChannel) return;
 
     const wasPlaying = this.isPlaying;
+    if (wasPlaying) this.playbackTiming.begin();
+    else this.playbackTiming.cancel();
     this.player.src(this.buildSource(this.currentChannel));
     if (wasPlaying) {
       const playPromise = this.player.play();
@@ -254,6 +261,7 @@ export class RadioComponent implements OnInit, OnDestroy, AfterViewInit {
   }
 
   ngOnDestroy(): void {
+    this.playbackTiming.cancel();
     window.clearTimeout(this.changeTimer);
     window.clearTimeout(this.settleTimer);
     if (this.player) {

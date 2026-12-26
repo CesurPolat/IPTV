@@ -2,6 +2,8 @@ using Application.Abstractions;
 using IPTVAPI.Application.Abstractions;
 using IPTVAPI.Application.DTOs;
 using Microsoft.AspNetCore.Mvc;
+using System.Diagnostics;
+using Infrastructure.Services.Streaming;
 
 namespace IPTVAPI.Controllers
 {
@@ -13,17 +15,20 @@ namespace IPTVAPI.Controllers
         private readonly IStreamingService _roketdiziService;
         private readonly IShortizleResolver _shortizle;
         private readonly IShortizlePlayback _shortizlePlayback;
+        private readonly ILogger<StreamingController> _logger;
 
         public StreamingController(
             [FromKeyedServices("Dizipal")] IStreamingService dizipalService, 
             [FromKeyedServices("Roketdizi")] IStreamingService roketdiziService,
             IShortizleResolver shortizle,
-            IShortizlePlayback shortizlePlayback)
+            IShortizlePlayback shortizlePlayback,
+            ILogger<StreamingController> logger)
         {
             _dizipalService = dizipalService;
             _roketdiziService = roketdiziService;
             _shortizle = shortizle;
             _shortizlePlayback = shortizlePlayback;
+            _logger = logger;
         }
 
         [HttpGet]
@@ -43,11 +48,36 @@ namespace IPTVAPI.Controllers
             }
             
             // URL'e göre hangi servisin kullanılacağına karar ver
-            var service = uri.Host.Contains("roketdizi", StringComparison.OrdinalIgnoreCase)
-                ? _roketdiziService 
-                : _dizipalService;
-            
-            return Ok(await service.GetMediaUrl(decodedUrl));
+            var isRoketdizi = uri.Host.Contains("roketdizi", StringComparison.OrdinalIgnoreCase);
+            var provider = isRoketdizi ? "roketdizi" : "dizipal";
+            var service = isRoketdizi ? _roketdiziService : _dizipalService;
+            var start = Stopwatch.GetTimestamp();
+            var outcome = "success";
+            try
+            {
+                var mediaUrl = await service.GetMediaUrl(decodedUrl);
+                if (string.IsNullOrWhiteSpace(mediaUrl) && !HttpContext.RequestAborted.IsCancellationRequested)
+                {
+                    outcome = "failure";
+                    _logger.LogWarning("Playback source resolution returned no URL for {Provider} after {ElapsedMs} ms",
+                        provider, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                }
+                return Ok(mediaUrl);
+            }
+            catch (Exception error)
+            {
+                outcome = "failure";
+                if (!HttpContext.RequestAborted.IsCancellationRequested)
+                    _logger.LogWarning("Playback source resolution failed for {Provider} with {ErrorType} after {ElapsedMs} ms",
+                        provider, error.GetType().Name, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+                throw;
+            }
+            finally
+            {
+                if (!HttpContext.RequestAborted.IsCancellationRequested)
+                    StreamingMetrics.SourceResolutionDuration.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds,
+                        new("outcome", outcome), new("provider", provider));
+            }
         }
 
         [HttpGet]

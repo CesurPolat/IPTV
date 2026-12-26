@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using Application.Abstractions;
 using Application.Helpers;
+using Infrastructure.Services.Streaming;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 
@@ -8,7 +10,7 @@ namespace IPTVAPI.Controllers;
 [ApiController]
 [Route("Streaming/Shortizle/{sessionId}")]
 [ShortizleErrors]
-public sealed class ShortizleController(IShortizlePlayback playback) : ControllerBase
+public sealed class ShortizleController(IShortizlePlayback playback, ILogger<ShortizleController> logger) : ControllerBase
 {
     public sealed record FailoverRequest(int Revision, int? SourceNumber = null, string? Group = null);
 
@@ -41,6 +43,40 @@ public sealed class ShortizleController(IShortizlePlayback playback) : Controlle
     public Task GetResource(string sessionId, string resourceId) => Write(sessionId, resourceId);
 
     private async Task Write(string sessionId, string? resourceId, int? revision = null)
+    {
+        var start = Stopwatch.GetTimestamp();
+        var outcome = "success";
+        try
+        {
+            await WriteResource(sessionId, resourceId, revision);
+            if (Response.StatusCode >= 400 && !HttpContext.RequestAborted.IsCancellationRequested)
+            {
+                outcome = "failure";
+                logger.LogWarning("Shortizle media returned HTTP {HttpStatus} after {ElapsedMs} ms",
+                    Response.StatusCode, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            }
+        }
+        catch (Exception error)
+        {
+            outcome = "failure";
+            if (!HttpContext.RequestAborted.IsCancellationRequested &&
+                error is not ShortizleException { Code: "session_expired" })
+            {
+                var code = error is ShortizleException known ? known.Code : error.GetType().Name;
+                logger.LogWarning("Shortizle media failed with {ErrorCode} after {ElapsedMs} ms",
+                    code, Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            }
+            throw;
+        }
+        finally
+        {
+            if (!HttpContext.RequestAborted.IsCancellationRequested)
+                StreamingMetrics.ProxyDuration.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds,
+                    new("outcome", outcome), new("transport", "shortizle"));
+        }
+    }
+
+    private async Task WriteResource(string sessionId, string? resourceId, int? revision)
     {
         using var resource = await playback.OpenAsync(sessionId, resourceId, Request.Headers.Range.FirstOrDefault(),
             id => $"{PlaybackBase(Request)}/Streaming/Shortizle/{sessionId}/resource/{id}", HttpContext.RequestAborted, revision);

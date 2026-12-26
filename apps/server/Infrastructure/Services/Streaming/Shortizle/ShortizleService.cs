@@ -1,8 +1,11 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Application.Abstractions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Infrastructure.Services.Streaming.Shortizle;
 
@@ -32,13 +35,16 @@ public sealed class ShortizleService : IShortizleResolver, IShortizlePlayback, I
     private readonly ConcurrentDictionary<string, Session> _sessions = new();
     private readonly Func<HttpClient> _clients;
     private readonly TimeProvider _time;
-    private readonly Timer _cleanup;
+    private readonly ITimer _cleanup;
+    private readonly ILogger<ShortizleService> _logger;
     public ShortizleService() : this(ShortizleHttp.CreateClient) { }
-    public ShortizleService(Func<HttpClient> clients, TimeProvider? time = null)
+    public ShortizleService(ILogger<ShortizleService> logger) : this(ShortizleHttp.CreateClient, logger: logger) { }
+    public ShortizleService(Func<HttpClient> clients, TimeProvider? time = null, ILogger<ShortizleService>? logger = null)
     {
         _clients = clients;
         _time = time ?? TimeProvider.System;
-        _cleanup = new Timer(_ => Cleanup(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        _logger = logger ?? NullLogger<ShortizleService>.Instance;
+        _cleanup = _time.CreateTimer(_ => Cleanup(), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     }
 
     public static bool IsEpisode(Uri uri) => uri.Scheme == "https" && uri.Host.Equals("shortizle.com", StringComparison.OrdinalIgnoreCase)
@@ -50,19 +56,45 @@ public sealed class ShortizleService : IShortizleResolver, IShortizlePlayback, I
         if (!IsEpisode(episode)) throw new ShortizleException(400, "invalid_url", "Geçerli bir Shortizle bölüm adresi gerekiyor.");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(90));
-        cancellationToken = deadline.Token;
+        var started = Stopwatch.GetTimestamp();
         var session = new Session(_clients(), episode);
         try
         {
-            await ResolveSession(session, false, cancellationToken);
+            await ResolveSession(session, false, deadline.Token);
             session.Masters[0] = new(session.Master, session.Expires);
             session.LastUsed = _time.GetUtcNow();
             var id = Guid.NewGuid().ToString("N");
             _sessions[id] = session;
+            RecordSourceResolution(started, session.Master.Manifest ? "hls" : "mp4");
             return id;
         }
-        catch { session.Dispose(); throw; }
+        catch (Exception error)
+        {
+            session.Dispose();
+            if (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                RecordSourceResolution(started, mediaType: null, error);
+            throw;
+        }
     }
+
+    private void RecordSourceResolution(long started, string? mediaType, Exception? error = null)
+    {
+        var elapsedMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        StreamingMetrics.SourceResolutionDuration.Record(elapsedMs,
+            new("outcome", error is null ? "success" : "failure"), new("provider", "shortizle"));
+        if (error is null)
+            _logger.LogInformation("Playback source resolved as {MediaType} in {ElapsedMs} ms", mediaType, elapsedMs);
+        else
+            _logger.LogWarning("Playback source resolution failed with {ErrorCode} after {ElapsedMs} ms", ErrorCode(error), elapsedMs);
+    }
+
+    private static string ErrorCode(Exception error) => error switch
+    {
+        ShortizleException known => known.Code,
+        OperationCanceledException => "upstream_timeout",
+        HttpRequestException => "upstream_error",
+        _ => "unexpected_error"
+    };
 
     private static string? Str(JsonObject obj, string key) => obj[key] is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
     private static bool Hex(string? value) => value != null && Regex.IsMatch(value, "^[0-9a-f]{64}$");
@@ -227,9 +259,30 @@ public sealed class ShortizleService : IShortizleResolver, IShortizlePlayback, I
             session.LastUsed = _time.GetUtcNow();
             if (revision < session.Revision) return session.Revision;
             if (revision != session.Revision) throw new ShortizleException(409, "invalid_revision", "Kaynak sürümü geçersiz.");
-            if (!sourceNumber.HasValue && group == null) session.FailedSources.Add(session.SourceKey);
-            await ResolveSession(session, false, deadline.Token, fallback: !sourceNumber.HasValue && group == null, sourceNumber: sourceNumber, group: group);
-            session.Masters[++session.Revision] = new(session.Master, session.Expires);
+            var automatic = !sourceNumber.HasValue && group == null;
+            var mode = automatic ? "automatic" : "manual";
+            var started = Stopwatch.GetTimestamp();
+            if (automatic) session.FailedSources.Add(session.SourceKey);
+            try
+            {
+                await ResolveSession(session, false, deadline.Token, fallback: automatic, sourceNumber: sourceNumber, group: group);
+                session.Masters[++session.Revision] = new(session.Master, session.Expires);
+            }
+            catch (Exception error)
+            {
+                if (error is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                {
+                    var failureMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                    StreamingMetrics.SourceSwitchDuration.Record(failureMs, new("outcome", "failure"), new("mode", mode));
+                    _logger.LogWarning("Playback source switch {Mode} from revision {Revision} failed with {ErrorCode} after {ElapsedMs} ms",
+                        mode, revision, ErrorCode(error), failureMs);
+                }
+                throw;
+            }
+            var elapsedMs = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            StreamingMetrics.SourceSwitchDuration.Record(elapsedMs, new("outcome", "success"), new("mode", mode));
+            _logger.LogInformation("Playback source switched in {Mode} mode from revision {PreviousRevision} to {Revision} in {ElapsedMs} ms",
+                mode, revision, session.Revision, elapsedMs);
             return session.Revision;
         }
         finally { session.Gate.Release(); }
@@ -334,7 +387,12 @@ public sealed class ShortizleService : IShortizleResolver, IShortizlePlayback, I
         finally { session.Gate.Release(); }
     }
 
-    private static ShortizleException Gone() => new(410, "session_expired", "API oturumu sona erdi; yeni oynatma URL’si isteyin.");
+    private ShortizleException Gone()
+    {
+        StreamingMetrics.ExpiredSessionRequests.Add(1);
+        _logger.LogDebug("Playback request rejected with {ErrorCode}", "session_expired");
+        return new(410, "session_expired", "API oturumu sona erdi; yeni oynatma URL’si isteyin.");
+    }
     private void Cleanup()
     {
         foreach (var item in _sessions)
@@ -342,7 +400,12 @@ public sealed class ShortizleService : IShortizleResolver, IShortizlePlayback, I
             if (!item.Value.Gate.Wait(0)) continue;
             try
             {
-                if (item.Value.LastUsed < _time.GetUtcNow().AddMinutes(-30) && _sessions.TryRemove(item.Key, out var removed)) removed.Dispose();
+                if (item.Value.LastUsed < _time.GetUtcNow().AddMinutes(-30) && _sessions.TryRemove(item.Key, out var removed))
+                {
+                    removed.Dispose();
+                    StreamingMetrics.ExpiredSessions.Add(1);
+                    _logger.LogInformation("Playback session expired due to inactivity");
+                }
             }
             finally { item.Value.Gate.Release(); }
         }

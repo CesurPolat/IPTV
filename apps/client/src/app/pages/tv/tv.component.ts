@@ -6,6 +6,7 @@ import { TvChannelsService, Channel } from '../../services/tv-channels.service';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ArchillectTvComponent } from '../../components/archillect-tv/archillect-tv.component';
 import { environment } from '../../../environments/environment';
+import { PlaybackTiming } from '../../services/playback-timing';
 
 interface Quality {
   id: string;
@@ -24,6 +25,7 @@ interface Quality {
 })
 export class TvComponent implements OnInit, OnDestroy {
   @ViewChild('menuContent') menuContent!: ElementRef;
+  private readonly playbackTiming = new PlaybackTiming('tv');
   private readonly seekStepSeconds = 10;
   private readonly seekHoldResetThresholdMs = 250;
   private readonly seekBaseRatePerSecond = 12;
@@ -179,6 +181,7 @@ export class TvComponent implements OnInit, OnDestroy {
   initializePlayer() {
     if (this.channels.length === 0) return;
 
+    this.playbackTiming.begin();
     this.player = videojs('my-video', {
       controls: false,
       fluid: true,
@@ -189,6 +192,9 @@ export class TvComponent implements OnInit, OnDestroy {
     });
 
     this.scrollToSelected(this.currentChannelIndex);
+
+    this.player.on('playing', () => this.playbackTiming.playing(this.player.el()?.querySelector('video')));
+    this.player.on('error', () => this.playbackTiming.error(this.player.error()?.code));
 
     this.player.on('play', () => {
       this.showPlayIcon = false;
@@ -346,6 +352,7 @@ export class TvComponent implements OnInit, OnDestroy {
       this.isLivePlayback = true;
       this.includeAllSegmentsMode = false;
 
+      this.playbackTiming.begin();
       this.player.src({
         src: this.resolveChannelPlaybackUrl(this.channels[index], this.includeAllSegmentsMode),
         type: 'application/x-mpegURL'
@@ -836,6 +843,7 @@ export class TvComponent implements OnInit, OnDestroy {
     this.includeAllSegmentsMode = targetIncludeAllSegments;
     const wasPaused = this.player.paused();
 
+    this.playbackTiming.begin();
     this.player.src({
       src: this.resolveChannelPlaybackUrl(channel, this.includeAllSegmentsMode),
       type: 'application/x-mpegURL'
@@ -889,6 +897,7 @@ export class TvComponent implements OnInit, OnDestroy {
       hasClockInfo ? this.lastSegmentDay : undefined
     );
 
+    this.playbackTiming.begin();
     this.player.src({
       src: resumeUrl,
       type: 'application/x-mpegURL'
@@ -1060,6 +1069,7 @@ export class TvComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy() {
+    this.playbackTiming.cancel();
     this.clearPendingSeekCommit();
     this.pendingSeekTime = null;
     this.resetSeekHoldState();

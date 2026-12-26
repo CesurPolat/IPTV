@@ -15,6 +15,7 @@ describe('RadioComponent', () => {
 
     fixture = TestBed.createComponent(RadioComponent);
     component = fixture.componentInstance;
+    spyOn<any>(component, 'initPlayer');
     fixture.detectChanges();
   });
 

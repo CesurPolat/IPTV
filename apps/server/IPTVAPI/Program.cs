@@ -7,6 +7,7 @@ using IPTVAPI.Hubs;
 using IPTVAPI.Hubs.Archillect;
 using IPTVAPI.Application.Abstractions;
 using IPTVAPI.Services;
+using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 var apiReady = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -24,6 +25,16 @@ builder.Services.AddControllers();
 builder.Services.AddSignalR();
 builder.Services.AddMemoryCache();
 builder.Services.AddHttpClient();
+builder.Services.AddHttpClient(AutoRecordingHostedService.HttpClientName).RemoveAllLoggers();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddFixedWindowLimiter("playback-telemetry", limiter =>
+    {
+        limiter.PermitLimit = 300;
+        limiter.Window = TimeSpan.FromMinutes(1);
+    });
+});
 builder.Services.AddHostedService<RecordingCleanupHostedService>();
 builder.Services.AddHostedService<ChannelLinkRefreshHostedService>();
 builder.Services.AddHostedService(services => ActivatorUtilities.CreateInstance<AutoRecordingHostedService>(services, apiReady.Task));
@@ -84,6 +95,7 @@ if (app.Environment.IsDevelopment())
 app.UseHttpsRedirection();
 
 app.UseCors("AllowAll");
+app.UseRateLimiter();
 
 app.UseAuthorization();
 
