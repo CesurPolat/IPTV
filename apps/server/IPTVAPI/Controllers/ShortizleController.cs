@@ -28,7 +28,6 @@ public sealed class ShortizleController(IShortizlePlayback playback) : Controlle
         var selection = request.SourceNumber is int number ? $"&source={number}" : "";
         return Content($"{PlaybackBase(Request)}/Streaming/Shortizle/{sessionId}/{file}?revision={revision}{selection}", "text/plain");
     }
-    // APIUrl is initialized by the existing recorder startup path; it can be empty when recording is disabled.
     internal static string PlaybackBase(HttpRequest request) => string.IsNullOrWhiteSpace(ConfigHelper.APIUrl)
         ? $"{request.Scheme}://{request.Host}{request.PathBase}" : ConfigHelper.APIUrl.TrimEnd('/');
 

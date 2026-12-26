@@ -72,12 +72,6 @@ var isRecordingEnabled = builder.Configuration.GetValue<bool?>("Recording:Enable
 
 app.Lifetime.ApplicationStarted.Register(() =>
 {
-    if (!isRecordingEnabled)
-    {
-        startupLogger.LogInformation("Recording is disabled by configuration (Recording:Enabled=false). Skipping startup auto recording.");
-        return;
-    }
-
     var baseUrl = app.Urls.First();
 
     if(!baseUrl.EndsWith('/'))
@@ -93,6 +87,12 @@ app.Lifetime.ApplicationStarted.Register(() =>
     ConfigHelper.BrowserWSEndpoint = builder.Configuration["BrowserWSEndpoint"] ?? string.Empty;
 
     ConfigHelper.Urls = app.Urls.ToList();
+
+    if (!isRecordingEnabled)
+    {
+        startupLogger.LogInformation("Recording is disabled by configuration (Recording:Enabled=false). Skipping startup auto recording.");
+        return;
+    }
 
     _ = Task.Run(async () =>
     {
