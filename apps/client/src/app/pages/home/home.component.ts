@@ -169,7 +169,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
     this.keyboardLongPressItem = null;
     this.keyboardLongPressTriggered = false;
     if (!triggered) {
-      this.openContinueSeries(item);
+      void this.resumeSeries(item);
     }
   }
 
@@ -178,12 +178,12 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
   }
 
   onContinueClick(item: SeriesProgress, event: Event): void {
+    event.preventDefault();
     if (this.suppressNextContinueClick) {
-      event.preventDefault();
       this.suppressNextContinueClick = false;
       return;
     }
-    void item;
+    void this.resumeSeries(item);
   }
 
   startContinueLongPress(item: SeriesProgress): void {

@@ -60,7 +60,7 @@
       <h2 id="continue-heading">İzlemeye Devam Et</h2>
       <div class="shelf progress-shelf">
         @for (item of continueWatching; track item.series) {
-          <a class="progress-card" routerLink="/series" [queryParams]="{ url: item.series }" data-shelf="progress"
+          <a class="progress-card" tabindex="0" role="button" data-shelf="progress"
             (click)="onContinueClick(item, $event)"
             (pointerdown)="startContinueLongPress(item)"
             (pointerup)="cancelContinueLongPress()"

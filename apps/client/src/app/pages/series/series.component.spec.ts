@@ -342,7 +342,7 @@ describe('Shortizle collection screen', () => {
     expect(view.querySelector('.active-filters button')).toBeNull();
   });
 
-  it('opens series detail on continue-card click and removes via context/long-press action sheet', async () => {
+  it('resumes episode on continue-card click and opens detail/remove via action sheet', async () => {
     const progress = TestBed.inject(SeriesProgressService);
     const key = 'series_progress_v1';
     const original = localStorage.getItem(key);
@@ -352,12 +352,18 @@ describe('Shortizle collection screen', () => {
       const other = { ...savedProgress, series: seriesUrl + '-other', name: 'Other', updatedAt: 1 };
       progress.save(other);
       spyOn(progress, 'remove').and.callThrough();
+      const resumeSpy = spyOn(fixture.componentInstance, 'resumeSeries').and.resolveTo();
       fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges();
       const view: HTMLElement = fixture.nativeElement;
       const card = view.querySelector<HTMLButtonElement>('.continue-card')!;
 
-      const navSpy = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
       card.click();
+      expect(resumeSpy).toHaveBeenCalledOnceWith(savedProgress);
+
+      const navSpy = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+      card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      fixture.detectChanges();
+      view.querySelector<HTMLButtonElement>('.sheet-btn.primary')!.click();
       expect(navSpy).toHaveBeenCalledWith(['/series'], { queryParams: { url: seriesUrl } });
 
       card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));

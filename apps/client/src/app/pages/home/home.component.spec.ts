@@ -83,12 +83,13 @@ describe('HomeComponent', () => {
     expectRoute('/settings');
   });
 
-  it('shows series progress and opens it with its series URL', () => {
+  it('shows series progress and resumes playback on short Enter', () => {
     const item: SeriesProgress = {
       series: '/example', name: 'Örnek Dizi', image: '', season: 2, episode: 3, position: 30, updatedAt: 1
     };
     list.and.returnValue([item]);
     render();
+    const resumeSpy = spyOn(fixture.componentInstance, 'resumeSeries').and.resolveTo();
     const shelf = fixture.nativeElement.querySelector('[aria-labelledby="continue-heading"]');
     expect(shelf.textContent).toContain('Örnek Dizi');
     expect(shelf.textContent).toContain('S2 · B3');
@@ -98,7 +99,7 @@ describe('HomeComponent', () => {
     expect(document.activeElement).toBe(shelf.querySelector('a'));
     press('Enter');
     window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', bubbles: true, cancelable: true }));
-    expectRoute('/series?url=%2Fexample');
+    expect(resumeSpy).toHaveBeenCalledOnceWith(item);
     press('ArrowDown');
     expect(document.activeElement).toBe(fixture.nativeElement.querySelector('[data-shelf="channels"]'));
   });

@@ -419,7 +419,7 @@ export class SeriesComponent implements OnInit, OnDestroy {
       this.suppressNextContinueClick = false;
       return;
     }
-    this.openContinueSeries(item);
+    void this.resumeSeries(item);
   }
 
   startContinueLongPress(item: SeriesProgress) {
@@ -491,7 +491,7 @@ export class SeriesComponent implements OnInit, OnDestroy {
     this.keyboardLongPressItem = null;
     this.keyboardLongPressTriggered = false;
     if (!triggered && item) {
-      this.openContinueSeries(item);
+      void this.resumeSeries(item);
     }
   }
 

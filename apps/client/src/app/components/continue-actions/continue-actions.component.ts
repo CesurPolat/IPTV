@@ -7,7 +7,7 @@ import { SeriesProgress } from '../../services/series-progress.service';
   standalone: true,
   imports: [CommonModule],
   template: `
-    <div class="action-backdrop" *ngIf="item" (click)="close.emit()">
+    <div class="action-backdrop" *ngIf="item" (click)="onBackdropClick()">
       <section class="action-sheet" role="dialog" aria-modal="true"
         [attr.aria-label]="item.name + ' seçenekleri'" (click)="$event.stopPropagation()">
         <header class="sheet-head">
@@ -19,16 +19,16 @@ import { SeriesProgress } from '../../services/series-progress.service';
         </header>
 
         <div class="sheet-actions">
-          <button #actionBtn *ngIf="showResume" type="button" class="sheet-btn primary" (click)="resume.emit(item)">
-            ▶ Kaldığın Yerden Oynat
-          </button>
-          <button #actionBtn type="button" class="sheet-btn" (click)="openDetail.emit(item)">
+          <button #actionBtn type="button" class="sheet-btn primary" (click)="trigger('openDetail')">
             📺 Dizi Sayfasına Git
           </button>
-          <button #actionBtn type="button" class="sheet-btn danger" (click)="remove.emit(item)">
+          <button #actionBtn *ngIf="showResume" type="button" class="sheet-btn" (click)="trigger('resume')">
+            ▶ Kaldığın Yerden Oynat
+          </button>
+          <button #actionBtn type="button" class="sheet-btn danger" (click)="trigger('remove')">
             🗑️ Listeden Kaldır
           </button>
-          <button #actionBtn type="button" class="sheet-btn muted" (click)="close.emit()">
+          <button #actionBtn type="button" class="sheet-btn muted" (click)="trigger('close')">
             Vazgeç
           </button>
         </div>
@@ -157,10 +157,37 @@ export class ContinueActionsComponent implements OnChanges {
 
   @ViewChildren('actionBtn') actionButtons!: QueryList<ElementRef<HTMLButtonElement>>;
 
+  private waitKeyRelease = false;
+  private ignorePointerUntil = 0;
+  private releaseFallbackTimer?: number;
+
   ngOnChanges(changes: SimpleChanges): void {
-    if (changes['item'] && this.item) {
-      setTimeout(() => this.actionButtons?.first?.nativeElement.focus());
+    if (changes['item']) {
+      window.clearTimeout(this.releaseFallbackTimer);
+      if (this.item) {
+        this.waitKeyRelease = true;
+        this.ignorePointerUntil = Date.now() + 250;
+        this.releaseFallbackTimer = window.setTimeout(() => { this.waitKeyRelease = false; }, 600);
+        setTimeout(() => this.actionButtons?.first?.nativeElement.focus());
+      } else {
+        this.waitKeyRelease = false;
+        this.ignorePointerUntil = 0;
+      }
     }
+  }
+
+  onBackdropClick(): void {
+    if (Date.now() < this.ignorePointerUntil) return;
+    this.close.emit();
+  }
+
+  trigger(action: 'resume' | 'openDetail' | 'remove' | 'close'): void {
+    if (!this.item) return;
+    if (action === 'close') {
+      this.close.emit();
+      return;
+    }
+    this[action].emit(this.item);
   }
 
   useFallback(event: Event): void {
@@ -170,9 +197,30 @@ export class ContinueActionsComponent implements OnChanges {
     }
   }
 
+  @HostListener('window:keyup', ['$event'])
+  handleKeyUp(event: KeyboardEvent): void {
+    if (!this.item) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      if (this.waitKeyRelease) {
+        event.preventDefault();
+        event.stopPropagation();
+        this.waitKeyRelease = false;
+      }
+    }
+  }
+
   @HostListener('window:keydown', ['$event'])
   handleKey(event: KeyboardEvent): void {
     if (!this.item) return;
+
+    if (event.key === 'Enter' || event.key === ' ') {
+      if (event.repeat || this.waitKeyRelease) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
+      return;
+    }
 
     if (event.key === 'Escape' || event.key === 'Backspace') {
       event.preventDefault();
@@ -184,6 +232,7 @@ export class ContinueActionsComponent implements OnChanges {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       event.stopPropagation();
+      this.waitKeyRelease = false;
       const buttons = this.actionButtons?.toArray().map(ref => ref.nativeElement) || [];
       if (!buttons.length) return;
       const currentIndex = Math.max(0, buttons.indexOf(document.activeElement as HTMLButtonElement));
