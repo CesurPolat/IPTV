@@ -43,6 +43,8 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
   selectedAudioTrack = -1;
   audioError = '';
   editingSelector: string | null = null;
+  private readonly preferredAudioGroupStorageKey = 'player_preferred_audio_group_v1';
+  private preferredAudioAppliedSession = '';
   private manualAudioTrack = false;
   private audioTrackList?: AudioTrackList;
   private readonly audioTrackListener = () => this.refreshAudioTracks();
@@ -684,6 +686,20 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     this.changeAudioTrack(String(this.audioTracks[next].id));
   }
 
+  private readPreferredAudioGroup(): string {
+    try {
+      return localStorage.getItem(this.preferredAudioGroupStorageKey) || '';
+    } catch {
+      return '';
+    }
+  }
+
+  private savePreferredAudioGroup(group: string): void {
+    try {
+      localStorage.setItem(this.preferredAudioGroupStorageKey, group);
+    } catch { /* Ignore storage issues so playback is unaffected. */ }
+  }
+
   private async loadAudioGroups(url: string) {
     const generation = this.generation;
     try {
@@ -692,11 +708,26 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       this.audioGroups = options.groups;
       this.selectedAudioGroup = options.selected;
       this.cdr.detectChanges();
+
+      const sessionKey = url.split('?')[0];
+      const preferred = this.readPreferredAudioGroup();
+      if (
+        preferred &&
+        preferred !== options.selected &&
+        options.groups.includes(preferred) &&
+        !this.manualSource &&
+        !url.includes('revision=') &&
+        sessionKey !== this.preferredAudioAppliedSession
+      ) {
+        this.preferredAudioAppliedSession = sessionKey;
+        void this.changeAudioGroup(preferred, false);
+      }
     } catch { /* Audio metadata must not interrupt playback. */ }
   }
 
-  async changeAudioGroup(group: string) {
+  async changeAudioGroup(group: string, persist = true) {
     if (!this.audioGroups.includes(group) || group === this.selectedAudioGroup || this.sourceLoading || this.nextEpisodeLoading) return;
+    if (persist) this.savePreferredAudioGroup(group);
     const generation = this.generation;
     const position = this.player?.currentTime?.() || this.currentTime;
     this.sourceLoading = true;

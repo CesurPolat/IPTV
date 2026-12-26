@@ -21,6 +21,7 @@ describe('Automatic next episode', () => {
     ] }
   ] };
   beforeEach(async () => {
+    localStorage.removeItem('player_preferred_audio_group_v1');
     params = new BehaviorSubject<Record<string, string>>({ url: 'https://api.example/current.m3u8', series, season: '1', episode: '1' });
     service = jasmine.createSpyObj('TvChannelsService', ['getSeriesDetails', 'getVideoUrl', 'getAlternativeSource', 'getAudioOptions']);
     service.getAudioOptions.and.resolveTo({ selected: 'dublaj', groups: ['dublaj', 'altyazi'] });
@@ -152,6 +153,33 @@ describe('Automatic next episode', () => {
     key(document.activeElement as HTMLElement, 'ArrowDown');
     expect(document.activeElement).toBe(play);
     fixture.destroy();
+  }));
+
+  it('persists selected audio group preference and auto-applies it on subsequent episodes', fakeAsync(() => {
+    const key = 'player_preferred_audio_group_v1';
+    const original = localStorage.getItem(key);
+    localStorage.removeItem(key);
+    try {
+      sourcePlayer(); flushMicrotasks();
+      fixture.detectChanges();
+      service.getAlternativeSource.and.resolveTo(sessionUrl + '?revision=1');
+      void component.changeAudioGroup('altyazi');
+      flushMicrotasks();
+      expect(localStorage.getItem(key)).toBe('altyazi');
+
+      service.getAlternativeSource.calls.reset();
+      const nextSession = 'https://api.example/Streaming/Shortizle/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/master.m3u8';
+      service.getAudioOptions.and.resolveTo({ selected: 'dublaj', groups: ['dublaj', 'altyazi'] });
+      service.getAlternativeSource.and.resolveTo(nextSession + '?revision=1');
+      params.next({ url: nextSession, series: '/series/test', season: '1', episode: '2' });
+      flushMicrotasks();
+
+      expect(service.getAlternativeSource).toHaveBeenCalledOnceWith(nextSession, 1, 'altyazi');
+    } finally {
+      if (original === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, original);
+      fixture.destroy();
+    }
   }));
 
   it('keeps selectors visible during remote interaction and clamps seeking to the video length', fakeAsync(() => {
