@@ -1,4 +1,4 @@
-<div class="video-container">
+<div class="video-container" [class.controls-hidden]="!showPlayerControls" (mousemove)="onMouseMove($event)" (touchstart)="showControlsTemporarily()">
     <video id="my-video" class="video-js vjs-default-skin" [class.hidden]="isAdPlaying" playsinline>
         <source poster="/assets/poster.png" type="video/mp4">
         <p class="vjs-no-js">

@@ -190,12 +190,48 @@ describe('Automatic next episode', () => {
     source.focus(); component.resetControlsTimer(); tick(3001);
     expect(component.showControls).toBeTrue();
     source.blur();
-    component.resetControlsTimer(); tick(3001);
+    tick(3001);
     expect(component.showControls).toBeFalse();
     player.currentTime(118); component.seekBy(10);
     expect(player.currentTime()).toBe(120);
     player.currentTime(3); component.seekBy(-10);
     expect(player.currentTime()).toBe(0);
+    fixture.destroy();
+  }));
+
+  it('hides the cursor and controls during continuous playback and restores them on input or pause', fakeAsync(() => {
+    const { player, emit } = sourcePlayer();
+    flushMicrotasks();
+    const container = fixture.nativeElement.querySelector('.video-container') as HTMLElement;
+    const dock = container.querySelector('.player-dock') as HTMLElement;
+    const video = container.querySelector('video') as HTMLVideoElement;
+    const moveMouse = (clientX: number) => window.dispatchEvent(new MouseEvent('mousemove', { clientX }));
+
+    emit('play');
+    for (let second = 1; second <= 3; second++) {
+      tick(1000);
+      player.currentTime(second);
+      emit('timeupdate');
+    }
+    expect(container.classList.contains('controls-hidden')).toBeTrue();
+    expect(dock.hasAttribute('inert')).toBeTrue();
+    expect(getComputedStyle(video).cursor).toBe('none');
+
+    tick(250);
+    moveMouse(50);
+    expect(container.classList.contains('controls-hidden')).toBeFalse();
+    tick(2000);
+    moveMouse(50);
+    tick(1000);
+    expect(component.showControls).toBeFalse();
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }));
+    expect(dock.hasAttribute('inert')).toBeFalse();
+    tick(3000);
+    expect(component.showControls).toBeFalse();
+    emit('pause');
+    tick(3000);
+    expect(component.showControls).toBeTrue();
     fixture.destroy();
   }));
 

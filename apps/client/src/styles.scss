@@ -36,3 +36,8 @@ app-player .video-wrapper .vjs-tech {
     object-fit: contain;
     object-position: center;
 }
+
+.video-container.controls-hidden .video-js,
+.video-container.controls-hidden .video-js .vjs-tech {
+    cursor: none;
+}

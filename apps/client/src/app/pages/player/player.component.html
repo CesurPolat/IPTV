@@ -3,7 +3,7 @@
     <video id="my-video" class="video-js vjs-default-skin" playsinline></video>
   </div>
 
-  <header class="player-header player-chrome">
+  <header class="player-header player-chrome" [attr.inert]="showControls ? null : ''">
     <button
       #backControl
       data-player-control="back"
@@ -51,7 +51,7 @@
     </div>
   </div>
 
-  <section class="player-dock player-chrome" aria-label="Oynatma kontrolleri">
+  <section class="player-dock player-chrome" [attr.inert]="showControls ? null : ''" aria-label="Oynatma kontrolleri">
     <div class="now-playing">
       <div class="episode-information">
         <div class="episode-meta">

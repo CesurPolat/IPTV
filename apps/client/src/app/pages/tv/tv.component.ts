@@ -2,7 +2,6 @@ import { Component, OnInit, HostListener, ViewChild, ElementRef, OnDestroy } fro
 import { CommonModule } from '@angular/common';
 
 import videojs from 'video.js';
-import 'video.js/dist/video-js.css';
 import { TvChannelsService, Channel } from '../../services/tv-channels.service';
 import { ActivatedRoute, Router } from '@angular/router';
 import { ArchillectTvComponent } from '../../components/archillect-tv/archillect-tv.component';
@@ -70,8 +69,10 @@ export class TvComponent implements OnInit, OnDestroy {
   private seekHoldDirection: 'backward' | 'forward' | null = null;
   private seekHoldStartedAt: number = 0;
   private lastSeekInputAt: number = 0;
-  private controlsHideTimeout: any;
+  private controlsHideTimeout?: ReturnType<typeof setTimeout>;
   private infoTimeout: any;
+  private lastMouseX?: number;
+  private lastMouseY?: number;
 
   constructor(
     private tvChannelsService: TvChannelsService,
@@ -238,6 +239,7 @@ export class TvComponent implements OnInit, OnDestroy {
             if (this.isAdPlaying !== shouldUseArchillect) {
               this.isAdPlaying = shouldUseArchillect;
               this.player.muted(shouldUseArchillect);
+              this.showControlsTemporarily();
               console.log(shouldUseArchillect ? 'ARCHILLECT TV AKTIF' : 'ARCHILLECT TV PASIF');
             }
 
@@ -371,10 +373,8 @@ export class TvComponent implements OnInit, OnDestroy {
   }
 
   private clearControlsHideTimeout() {
-    if (this.controlsHideTimeout) {
-      clearTimeout(this.controlsHideTimeout);
-      this.controlsHideTimeout = null;
-    }
+    clearTimeout(this.controlsHideTimeout);
+    this.controlsHideTimeout = undefined;
   }
 
   private scheduleControlsAutoHide() {
@@ -386,6 +386,7 @@ export class TvComponent implements OnInit, OnDestroy {
     }
 
     this.controlsHideTimeout = setTimeout(() => {
+      this.controlsHideTimeout = undefined;
       this.showPlayerControls = false;
     }, 3000);
   }
@@ -393,6 +394,13 @@ export class TvComponent implements OnInit, OnDestroy {
   showControlsTemporarily() {
     this.showPlayerControls = true;
     this.scheduleControlsAutoHide();
+  }
+
+  onMouseMove(event: MouseEvent) {
+    if (event.clientX === this.lastMouseX && event.clientY === this.lastMouseY) return;
+    this.lastMouseX = event.clientX;
+    this.lastMouseY = event.clientY;
+    this.showControlsTemporarily();
   }
 
   triggerChannelInfo() {
@@ -416,11 +424,19 @@ export class TvComponent implements OnInit, OnDestroy {
 
   @HostListener('document:keydown', ['$event'])
   handleKeyboardEvent(event: KeyboardEvent) {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'Tab') {
+      this.showControlsTemporarily();
+      return;
+    }
+    if (event.key === 'Enter' && !this.isMenuOpen && event.target instanceof HTMLElement && event.target.closest('button')) return;
+    if (!['Enter', 'Backspace', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', '+', '=', '-', '_'].includes(event.key)) return;
 
     event.preventDefault();
     this.showControlsTemporarily();
 
     if (event.key == "Enter") {
+      if (event.repeat) return;
       if (this.isMenuOpen && this.selectedIndex != -1) {
         this.changeChannel(this.selectedIndex);
         this.isMenuOpen = false;
@@ -1052,5 +1068,6 @@ export class TvComponent implements OnInit, OnDestroy {
       this.player.dispose();
     }
     this.clearControlsHideTimeout();
+    clearTimeout(this.infoTimeout);
   }
 }

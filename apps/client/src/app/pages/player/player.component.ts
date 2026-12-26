@@ -74,7 +74,8 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
   private generation = 0;
   private destroyed = false;
   private currentUrl = '';
-  private controlsTimeout?: any;
+  private controlsTimeout?: ReturnType<typeof setTimeout>;
+  private selectorFocusTimeout?: ReturnType<typeof setTimeout>;
 
   constructor(
     private cdr: ChangeDetectorRef,
@@ -128,8 +129,12 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
         // Parametre yoksa varsayılan video veya hata yönetimi
         this.initializePlayer("https://www.w3schools.com/html/mov_bbb.mp4");
       }
-      if (this.editingSelector) {
-        setTimeout(() => this.focusControl(this.editingSelector!));
+      clearTimeout(this.selectorFocusTimeout);
+      const selector = this.editingSelector;
+      if (selector) {
+        this.selectorFocusTimeout = setTimeout(() => {
+          if (this.showControls && this.editingSelector === selector) this.focusControl(selector);
+        });
       }
     });
     this.resetControlsTimer();
@@ -148,9 +153,8 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     if (this.player) {
       this.player.dispose();
     }
-    if (this.controlsTimeout) {
-      clearTimeout(this.controlsTimeout);
-    }
+    this.clearControlsTimer();
+    clearTimeout(this.selectorFocusTimeout);
   }
 
   async playNextEpisode() {
@@ -196,6 +200,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     } finally {
       if (!this.destroyed && generation === this.generation) {
         this.nextEpisodeLoading = false;
+        this.scheduleControlsAutoHide();
         this.cdr.detectChanges();
       }
     }
@@ -231,6 +236,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       this.editingSelector = null;
       this.cdr.detectChanges();
     }
+    if (this.controlsTimeout === undefined) this.scheduleControlsAutoHide();
   }
 
   get controlFocused(): boolean {
@@ -303,7 +309,6 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     this.sourceError = '';
     this.isPlaying = true;
     this.clearStallTimer();
-    this.resetControlsTimer();
   }
 
   private hasVideoFrame(): boolean {
@@ -376,7 +381,11 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       if (!this.destroyed && generation === this.generation && (manual || progress === this.playbackProgress))
         this.sourceError = error instanceof Error ? error.message : 'Kaynak değiştirilemedi.';
     } finally {
-      if (!this.destroyed && generation === this.generation) { this.sourceLoading = false; this.cdr.detectChanges(); }
+      if (!this.destroyed && generation === this.generation) {
+        this.sourceLoading = false;
+        this.scheduleControlsAutoHide();
+        this.cdr.detectChanges();
+      }
     }
   }
 
@@ -414,16 +423,14 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
 
   hideControls() {
     this.editingSelector = null;
+    clearTimeout(this.selectorFocusTimeout);
     this.hiddenAt = Date.now();
-    if (this.controlsTimeout) {
-      clearTimeout(this.controlsTimeout);
-      this.controlsTimeout = undefined;
-    }
+    this.clearControlsTimer();
+    this.showControls = false;
     const focused = document.activeElement;
     if (focused instanceof HTMLElement && this.host.nativeElement.contains(focused)) {
       focused.blur();
     }
-    this.showControls = false;
     this.cdr.detectChanges();
   }
 
@@ -439,18 +446,22 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
   @HostListener('window:touchstart')
   resetControlsTimer() {
     this.showControls = true;
-    if (this.controlsTimeout) {
-      clearTimeout(this.controlsTimeout);
-    }
-    this.controlsTimeout = setTimeout(() => {
-      if (this.isPlaying && !this.selectorFocused && !this.selectorEditing && !this.sourceLoading && !this.nextEpisodeLoading) {
-        const focused = document.activeElement;
-        if (focused instanceof HTMLElement && this.host.nativeElement.contains(focused)) focused.blur();
-        this.showControls = false;
-        this.cdr.detectChanges();
-      }
-    }, 3000);
+    this.scheduleControlsAutoHide();
     this.cdr.detectChanges();
+  }
+
+  private clearControlsTimer() {
+    clearTimeout(this.controlsTimeout);
+    this.controlsTimeout = undefined;
+  }
+
+  private scheduleControlsAutoHide() {
+    this.clearControlsTimer();
+    if (this.destroyed || !this.showControls || !this.isPlaying || this.sourceLoading || this.nextEpisodeLoading) return;
+    this.controlsTimeout = setTimeout(() => {
+      this.controlsTimeout = undefined;
+      if (!this.selectorFocused && !this.selectorEditing && !this.sourceLoading && !this.nextEpisodeLoading) this.hideControls();
+    }, 3000);
   }
 
   @HostListener('window:keydown', ['$event'])
@@ -468,6 +479,11 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       return;
     }
     if (!this.player) return;
+
+    if (event.key === 'Tab') {
+      this.resetControlsTimer();
+      return;
+    }
 
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && this.editingSelector) {
       this.editingSelector = null;
@@ -692,19 +708,20 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     this.player.on('play', () => {
       this.playbackWanted = true;
       this.isPlaying = true;
-      this.cdr.detectChanges();
+      this.resetControlsTimer();
     });
     this.player.on('ended', () => {
       this.clearStallTimer();
       if (this.player.error?.()) return;
       this.isPlaying = false;
+      this.resetControlsTimer();
       this.episodeCompleted = true;
       this.savePosition();
       void this.playNextEpisode();
     });
     this.player.on('pause', () => {
       this.isPlaying = false;
-      this.cdr.detectChanges();
+      this.resetControlsTimer();
     });
     this.player.on('timeupdate', () => {
       const time = this.player.currentTime();
@@ -832,6 +849,7 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
     } finally {
       if (!this.destroyed && generation === this.generation) {
         this.sourceLoading = false;
+        this.scheduleControlsAutoHide();
         this.cdr.detectChanges();
       }
     }
