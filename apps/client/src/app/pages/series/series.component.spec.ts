@@ -266,6 +266,8 @@ describe('Shortizle archive and series detail', () => {
     const actions = view.querySelectorAll<HTMLButtonElement>('.hero-actions button');
     expect(actions[0].textContent?.trim()).toBe('▶ Devam Et · S2 B27');
     expect(actions[1].textContent?.trim()).toBe('1. Bölümden Başla');
+    expect(document.activeElement).toBe(actions[0]);
+    expect(component.activeSection).toBe('hero');
     actions[0].click();
     await fixture.whenStable();
     expect(service.getVideoUrl).toHaveBeenCalledWith('/season-2/episode-27');

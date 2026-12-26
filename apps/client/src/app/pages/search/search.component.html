@@ -24,29 +24,132 @@
 
   @if (query) {
     <h1>“{{ query }}” için arama sonuçları</h1>
-    @if (isLoading) {
-      <p class="search-status" role="status">Aranıyor...</p>
-    } @else if (results.length === 0) {
-      <p class="search-status" role="status">Sonuç bulunamadı.</p>
-    }
+
+    <section class="search-section" aria-labelledby="search-heading-shorts">
+      <div class="section-header">
+        <h2 id="search-heading-shorts">Kısa Dizi</h2>
+        <span class="count">{{ shortResults.length }}</span>
+      </div>
+      @if (shortsLoading) {
+        <p class="search-status" role="status">Kısa dizi aranıyor...</p>
+      } @else if (shortResults.length === 0) {
+        <p class="search-status" role="status">Sonuç bulunamadı.</p>
+      } @else {
+        <div class="shelf-wrap">
+          <button type="button" class="shelf-arrow prev" tabindex="-1" aria-label="Sola kaydır" (click)="scrollShelf(shortsShelf, -1)">‹</button>
+          <div #shortsShelf class="shorts-slider">
+            @for (item of shortResults; track item.id) {
+              <a class="result-card" #shortCard [routerLink]="['/series']" [queryParams]="{ url: item.url }">
+                <div class="image-wrapper">
+                  <img [src]="item.posterUrl || 'assets/poster.png'" alt="" loading="lazy" (error)="useFallbackPoster($event)">
+                  <span class="overlay"><ng-icon name="matPlayArrow" aria-hidden="true"></ng-icon></span>
+                </div>
+                <div class="card-info">
+                  <h3>{{ item.name }}</h3>
+                  <span>{{ item.episodeCount }} bölüm</span>
+                </div>
+              </a>
+            }
+          </div>
+          <button type="button" class="shelf-arrow next" tabindex="-1" aria-label="Sağa kaydır" (click)="scrollShelf(shortsShelf, 1)">›</button>
+        </div>
+      }
+    </section>
+
+    <section class="search-section" aria-labelledby="search-heading-tmdb">
+      <div class="section-header">
+        <h2 id="search-heading-tmdb">Dizi &amp; Film</h2>
+        <span class="count">{{ tmdbResults.length }}</span>
+      </div>
+      @if (tmdbLoading) {
+        <p class="search-status" role="status">Dizi &amp; Film aranıyor...</p>
+      } @else if (tmdbSearchFailed) {
+        <p class="search-status" role="status">Dizi &amp; Film araması tamamlanamadı.</p>
+      } @else if (tmdbConfigured === false) {
+        <p class="search-status" role="status">TMDB yapılandırılmamış.</p>
+      } @else if (tmdbResults.length === 0) {
+        <p class="search-status" role="status">Sonuç bulunamadı.</p>
+      } @else if (tmdbLayout === 'list') {
+        <div class="tmdb-list">
+          @for (item of tmdbResults; track item.mediaType + ':' + item.id) {
+            <button class="result-card tmdb-row" type="button" #tmdbCard aria-haspopup="dialog"
+              (click)="openDetail(item, tmdbCard)">
+              <div class="row-poster">
+                <img [src]="item.posterUrl || 'assets/poster.png'" alt="" loading="lazy" (error)="useFallbackPoster($event)">
+              </div>
+              <div class="row-info">
+                <h3>{{ item.title }}</h3>
+                <div class="card-metadata">
+                  <span class="media-badge">{{ item.mediaType === 'tv' ? 'Dizi' : 'Film' }}</span>
+                  @if (item.releaseYear) { <span>{{ item.releaseYear }}</span> }
+                  <span class="rating" aria-label="TMDB puanı">★ {{ item.voteAverage | number:'1.1-1' }}</span>
+                </div>
+                @if (item.overview) {
+                  <p class="row-overview">{{ item.overview }}</p>
+                }
+              </div>
+            </button>
+          }
+        </div>
+      } @else {
+        <div class="results-grid">
+          @for (item of tmdbResults; track item.mediaType + ':' + item.id) {
+            <button class="result-card tmdb-card" type="button" #tmdbCard aria-haspopup="dialog"
+              (click)="openDetail(item, tmdbCard)">
+              <div class="image-wrapper">
+                <img [src]="item.posterUrl || 'assets/poster.png'" alt="" loading="lazy" (error)="useFallbackPoster($event)">
+              </div>
+              <div class="card-info">
+                <h3>{{ item.title }}</h3>
+                <div class="card-metadata">
+                  <span class="media-badge">{{ item.mediaType === 'tv' ? 'Dizi' : 'Film' }}</span>
+                  @if (item.releaseYear) { <span>{{ item.releaseYear }}</span> }
+                  <span class="rating" aria-label="TMDB puanı">★ {{ item.voteAverage | number:'1.1-1' }}</span>
+                </div>
+              </div>
+            </button>
+          }
+        </div>
+      }
+    </section>
   }
 
-  @if (results.length > 0) {
-    <div class="results-grid">
-      @for (item of results; track item) {
-        <a class="result-card" #resultCard
-          [routerLink]="item.category === 'Series' ? ['/series'] : ['/player']"
-          [queryParams]="{ url: item.source }">
-          <div class="image-wrapper">
-            <img [src]="item.poster || 'assets/poster.png'" alt="" loading="lazy" (error)="useFallbackPoster($event)">
-            <span class="overlay"><ng-icon name="matPlayArrow" aria-hidden="true"></ng-icon></span>
-          </div>
-          <div class="card-info">
-            <h2>{{ item.name }}</h2>
-            <span>{{ item.category }}</span>
-          </div>
-        </a>
+  <dialog #detailDialog class="detail-dialog" aria-labelledby="detail-title" (cancel)="dismissDetail($event)">
+    <button #detailClose class="detail-close" type="button" aria-label="Detayı kapat" (click)="closeDetail()">
+      <ng-icon name="matClose" aria-hidden="true"></ng-icon>
+    </button>
+    @if (detail || selectedItem; as item) {
+      @if (item.backdropUrl) {
+        <div class="detail-backdrop"><img [src]="item.backdropUrl" alt="" (error)="useFallbackPoster($event)"></div>
       }
-    </div>
-  }
+      <div class="detail-body">
+        @if (item.posterUrl) {
+          <img class="detail-poster" [src]="item.posterUrl" alt="" (error)="useFallbackPoster($event)">
+        }
+        <div class="detail-copy">
+          <h2 id="detail-title">{{ item.title }}</h2>
+          @if (item.originalTitle && item.originalTitle !== item.title) {
+            <p class="original-title">{{ item.originalTitle }}</p>
+          }
+          <div class="card-metadata">
+            <span class="media-badge">{{ item.mediaType === 'tv' ? 'Dizi' : 'Film' }}</span>
+            @if (item.releaseYear) { <span>{{ item.releaseYear }}</span> }
+            <span class="rating">TMDB ★ {{ item.voteAverage | number:'1.1-1' }}</span>
+            @if (detail?.numberOfSeasons; as seasons) { <span>{{ seasons }} sezon</span> }
+            @if (detail?.runtimeMinutes; as runtime) { <span>{{ runtime }} dk</span> }
+          </div>
+          @if (detail?.genres?.length) { <p class="genres">{{ detail?.genres?.join(' · ') }}</p> }
+          @if (item.overview) { <p class="overview">{{ item.overview }}</p> }
+          @if (detail?.imdbUrl; as imdbUrl) {
+            <a class="imdb-link" [href]="imdbUrl" target="_blank" rel="noopener noreferrer">IMDb’de Gör</a>
+          }
+          @if (detailLoading) {
+            <p class="search-status" role="status">Detay yükleniyor...</p>
+          } @else if (detailError) {
+            <p class="search-status" role="status">Detay yüklenemedi.</p>
+          }
+        </div>
+      </div>
+    }
+  </dialog>
 </div>

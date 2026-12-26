@@ -613,6 +613,7 @@ public sealed class ShortizleTests
     private sealed class LegacyStub : IStreamingService
     {
         public Task<string> GetMediaUrl(string url) => Task.FromResult("legacy");
+        public Task<string> GetMoviePageUrl(string slug) => throw new NotSupportedException();
         public Task<List<StreamingRawResult>> SearchContent(string term) => Task.FromResult(new List<StreamingRawResult>());
         public Task<StreamingSeriesDetail?> GetSeriesDetail(string id) => Task.FromResult<StreamingSeriesDetail?>(null);
     }

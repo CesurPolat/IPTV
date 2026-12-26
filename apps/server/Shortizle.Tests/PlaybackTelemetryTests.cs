@@ -70,10 +70,38 @@ public class PlaybackTelemetryTests
         Assert.IsInstanceOfType<BadRequestResult>(endpoint.Report(new("tv", "frame", -1, null)));
     }
 
-    private sealed class LegacySource : IStreamingService
+    [TestMethod]
+    public async Task PlaybackRoutesMatchedTitlesToTheirProvider()
     {
-        public Task<string> GetMediaUrl(string url) => Task.FromResult("https://example.invalid/media");
+        var dizipal = new LegacySource("dizipal");
+        var roketdizi = new LegacySource("roketdizi");
+        var controller = new StreamingController(dizipal, roketdizi, null!, null!, NullLogger<StreamingController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() }
+        };
+        var movie = (OkObjectResult)await controller.GetMediaUrl("roketdizi-movie:the-call");
+        Assert.AreEqual("https://roketdizi.example.invalid/media", movie.Value);
+        Assert.AreEqual("https://roketdizi.example.invalid/film/the-call", roketdizi.LastMediaPage);
+        Assert.IsNull(dizipal.LastMediaPage);
+        var series = (OkObjectResult)await controller.GetSeriesDetail("roketdizi-series:golge");
+        Assert.AreEqual("dizi/golge", ((StreamingSeriesDetail)series.Value!).Name);
+        Assert.IsInstanceOfType<BadRequestResult>(await controller.GetMediaUrl("dizipal-movie:../other"));
+        Assert.IsInstanceOfType<BadRequestResult>(await controller.GetSeriesDetail("roketdizi-series:../other"));
+    }
+
+    private sealed class LegacySource(string provider = "legacy") : IStreamingService
+    {
+        public string? LastMediaPage { get; private set; }
+
+        public Task<string> GetMediaUrl(string url)
+        {
+            LastMediaPage = url;
+            return Task.FromResult($"https://{provider}.example.invalid/media");
+        }
+
+        public Task<string> GetMoviePageUrl(string slug) => Task.FromResult($"https://{provider}.example.invalid/film/{slug}");
         public Task<List<StreamingRawResult>> SearchContent(string searchTerm) => throw new NotSupportedException();
-        public Task<StreamingSeriesDetail?> GetSeriesDetail(string seriesId) => throw new NotSupportedException();
+        public Task<StreamingSeriesDetail?> GetSeriesDetail(string seriesId) =>
+            Task.FromResult<StreamingSeriesDetail?>(new StreamingSeriesDetail { Name = seriesId });
     }
 }

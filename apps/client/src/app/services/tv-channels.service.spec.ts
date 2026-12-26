@@ -1,6 +1,6 @@
-import { TestBed } from '@angular/core/testing';
+import { TestBed, fakeAsync, flushMicrotasks } from '@angular/core/testing';
 import { HttpClientTestingModule, HttpTestingController } from '@angular/common/http/testing';
-import { TvChannelsService } from './tv-channels.service';
+import { ProviderMatch, TvChannelsService } from './tv-channels.service';
 import { NotificationService } from './notification.service';
 
 describe('Shortizle client integration', () => {
@@ -80,6 +80,43 @@ describe('Shortizle client integration', () => {
     const episode = Array.isArray(season.episode) ? season.episode[0] : season.episode;
     expect(episode.url).toContain('/Streaming/GetMediaUrl?url=https%3A%2F%2Fshortizle.com%2Fwatch%2Fexample%2F1%2F1');
   });
+
+  it('matches exact IMDb IDs across legacy providers and normalized Shortizle titles', async () => {
+    const pending = service.findProviderMatches({
+      mediaType: 'tv', title: 'Çağrı: Başlangıç', originalTitle: 'The Call', imdbId: 'tt42'
+    });
+    http.expectOne(r => r.url.endsWith('/streaming/Search') && r.params.get('searchTerm') === 'Çağrı: Başlangıç').flush([
+      { imdb_id: 'tt99', name: 'Çağrı: Başlangıç', type: 'series', provider_results: [{ provider: 0, slug: 'wrong' }] },
+      { imdb_id: 'TT42', name: 'The Call', type: 'series', provider_results: [
+        { provider: 0, slug: 'the-call' }, { provider: 0, slug: 'the-call' }, { provider: 1, slug: 'dizi/the-call' }
+      ] }
+    ]);
+    http.expectOne(r => r.url.endsWith('/Streaming/Shortizle/search')).flush({
+      items: [{ name: 'CAGRI BASLANGIC', url: 'https://shortizle.com/icerik/the-call' }, { name: 'The Calling', url: 'wrong' }]
+    });
+    expect((await pending).map(({ provider, source, matchedBy }) => [provider, source, matchedBy])).toEqual([
+      ['Dizipal', 'the-call', 'imdb'],
+      ['Roketdizi', 'roketdizi-series:the-call', 'imdb'],
+      ['Shortizle', 'https://shortizle.com/icerik/the-call', 'title']
+    ]);
+  });
+
+  it('retries the original title and keeps a movie match when Shortizle fails', fakeAsync(() => {
+    let matches: ProviderMatch[] | undefined;
+    void service.findProviderMatches({ mediaType: 'movie', title: 'Çağrı', originalTitle: 'The Call' })
+      .then(result => { matches = result; });
+    http.expectOne(r => r.url.endsWith('/streaming/Search') && r.params.get('searchTerm') === 'Çağrı').flush([]);
+    http.expectOne(r => r.url.endsWith('/Streaming/Shortizle/search')).flush(null, { status: 502, statusText: 'Bad Gateway' });
+    flushMicrotasks();
+    http.expectOne(r => r.url.endsWith('/streaming/Search') && r.params.get('searchTerm') === 'The Call').flush([
+      { name: 'THE CALL', type: 'movie', provider_results: [{ provider: 1, slug: 'film/the-call' }] },
+      { name: 'The Calling', type: 'movie', provider_results: [{ provider: 1, slug: 'other' }] }
+    ]);
+    flushMicrotasks();
+    expect(matches).toEqual([
+      { provider: 'Roketdizi', title: 'THE CALL', source: 'roketdizi-movie:the-call', category: 'Movie', matchedBy: 'title' }
+    ]);
+  }));
 
   it('keeps legacy detail requests on the legacy endpoint', async () => {
     const result = service.getSeriesDetails('legacy-id');

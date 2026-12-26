@@ -97,6 +97,17 @@
       </div>
 
       <div class="setting-row" [class.active]="selectedSettingIndex === 5" data-setting-index="5"
+        (click)="toggleSearchTmdbLayout()">
+        <div class="setting-text">
+          <h3>Arama: Dizi &amp; Film Görünümü</h3>
+          <p>Arama sayfasındaki Dizi &amp; Film sonuçlarını poster ızgarası veya detaylı liste olarak gösterir.</p>
+        </div>
+        <button class="action-btn" type="button" (click)="$event.stopPropagation(); toggleSearchTmdbLayout()">
+          {{ searchTmdbLayout === 'list' ? 'Liste' : 'Izgara' }}
+        </button>
+      </div>
+
+      <div class="setting-row" [class.active]="selectedSettingIndex === 6" data-setting-index="6"
         (click)="toggleChannelFilterExpanded()">
         <div class="setting-text">
           <h3>TV Kanal Filtresi</h3>

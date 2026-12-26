@@ -193,6 +193,8 @@ namespace IPTVAPI.Infrastructure.Services.Streaming
             }
         }
 
+        public Task<string> GetMoviePageUrl(string slug) => Task.FromResult($"https://roketdizi.to/film/{slug}");
+
         public async Task<string?> GetSourceData(string domain, string token, string referer)
         {
             try

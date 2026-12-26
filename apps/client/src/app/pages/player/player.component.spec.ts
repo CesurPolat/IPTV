@@ -24,7 +24,9 @@ describe('Automatic next episode', () => {
     spyOn(window, 'fetch').and.resolveTo(new Response());
     localStorage.removeItem('player_preferred_audio_group_v1');
     params = new BehaviorSubject<Record<string, string>>({ url: 'https://api.example/current.m3u8', series, season: '1', episode: '1' });
-    service = jasmine.createSpyObj('TvChannelsService', ['getSeriesDetails', 'getVideoUrl', 'getAlternativeSource', 'getAudioOptions']);
+    service = jasmine.createSpyObj('TvChannelsService', [
+      'getSeriesDetails', 'getVideoUrl', 'getAlternativeSource', 'getAudioOptions', 'resolveProviderMovie'
+    ]);
     service.getAudioOptions.and.resolveTo({ selected: 'dublaj', groups: ['dublaj', 'altyazi'] });
     service.getSeriesDetails.and.resolveTo(detail);
     service.getVideoUrl.and.resolveTo('https://api.example/next.m3u8');
@@ -40,6 +42,21 @@ describe('Automatic next episode', () => {
   });
 
   const sessionUrl = 'https://api.example/Streaming/Shortizle/' + 'a'.repeat(32) + '/master.m3u8';
+
+  it('resolves a matched provider movie before giving the media URL to the player', fakeAsync(() => {
+    const source = 'roketdizi-movie:the-call';
+    const media = 'https://api.example/movie.m3u8';
+    service.resolveProviderMovie.and.resolveTo(media);
+    (component.initializePlayer as jasmine.Spy).calls.reset();
+    params.next({ url: source });
+    expect(component.sourceLoading).toBeTrue();
+    expect(service.resolveProviderMovie).toHaveBeenCalledWith(source);
+    expect(component.initializePlayer).not.toHaveBeenCalled();
+    flushMicrotasks();
+    expect(component.initializePlayer).toHaveBeenCalledOnceWith(media);
+    expect(component.sourceLoading).toBeFalse();
+  }));
+
   function sourcePlayer(failFirstChild = false) {
     localStorage.removeItem(`playback_pos_${sessionUrl}`);
     const events = new Map<string, () => void>();

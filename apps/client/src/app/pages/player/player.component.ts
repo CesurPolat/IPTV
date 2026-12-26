@@ -126,7 +126,9 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
         if (Number.isSafeInteger(selected) && selected > 0) this.selectedSource = selected;
       }
       if (url) {
-        this.initializePlayer(url);
+        const providerMovie = this.tvChannelsService.resolveProviderMovie(url);
+        if (providerMovie) void this.playProviderMovie(providerMovie);
+        else this.initializePlayer(url);
       } else {
         // Parametre yoksa varsayılan video veya hata yönetimi
         this.initializePlayer("https://www.w3schools.com/html/mov_bbb.mp4");
@@ -140,6 +142,24 @@ export class PlayerComponent implements AfterViewInit, OnDestroy {
       }
     });
     this.resetControlsTimer();
+  }
+
+  private async playProviderMovie(source: Promise<string>): Promise<void> {
+    const generation = this.generation;
+    this.player?.pause();
+    this.sourceLoading = true;
+    try {
+      const media = await source;
+      if (this.destroyed || generation !== this.generation) return;
+      if (!media) throw new Error('Film kaynağı bulunamadı.');
+      this.initializePlayer(media);
+    } catch (error) {
+      if (!this.destroyed && generation === this.generation) {
+        this.sourceError = error instanceof Error ? error.message : 'Film kaynağı açılamadı.';
+      }
+    } finally {
+      if (!this.destroyed && generation === this.generation) this.sourceLoading = false;
+    }
   }
 
   ngOnDestroy() {

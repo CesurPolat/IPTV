@@ -1,4 +1,4 @@
-import { Component, OnInit, OnDestroy, HostListener, ViewChild, ViewChildren, QueryList, ElementRef, NgZone } from '@angular/core';
+import { Component, OnInit, AfterViewInit, OnDestroy, HostListener, ViewChild, ViewChildren, QueryList, ElementRef, NgZone } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -31,7 +31,7 @@ const DEFAULT_ARCHIVE_QUERY: ShortizleSearchQuery = { q: '', genres: [], platfor
   templateUrl: './series.component.html',
   styleUrl: './series.component.scss'
 })
-export class SeriesComponent implements OnInit, OnDestroy {
+export class SeriesComponent implements OnInit, AfterViewInit, OnDestroy {
   @ViewChild('archiveHome') archiveHome?: ElementRef<HTMLAnchorElement>;
   private readonly wideArchive = window.matchMedia('(min-width: 900px)');
   private searchTimer?: ReturnType<typeof setTimeout>;
@@ -57,6 +57,8 @@ export class SeriesComponent implements OnInit, OnDestroy {
   activeTitleIndex = 0;
   private routeSubscription?: Subscription;
   private loadVersion = 0;
+  private pendingHeroFocus = false;
+  private heroFocusSubscription?: Subscription;
   loadingMore = false;
   loadMoreError = '';
   private archiveEnded = false;
@@ -84,7 +86,7 @@ export class SeriesComponent implements OnInit, OnDestroy {
   currentSeriesProgress: SeriesProgress | null = null;
   isLoading: boolean = true;
 
-  activeSection: 'seasons' | 'episodes' = 'episodes';
+  activeSection: 'hero' | 'seasons' | 'episodes' = 'hero';
   activeSeasonIndex: number = 0;
   activeEpisodeIndex: number = 0;
   activeEpisodeRangeIndex = 0;
@@ -140,10 +142,24 @@ export class SeriesComponent implements OnInit, OnDestroy {
     });
   }
 
+  ngAfterViewInit() {
+    this.heroFocusSubscription = this.heroActions.changes.subscribe(() => this.focusPendingHero());
+    this.focusPendingHero();
+  }
+
+  private focusPendingHero() {
+    if (!this.pendingHeroFocus || this.destroyed || !this.seriesUrl) return;
+    const target = this.heroActions?.first?.nativeElement;
+    if (!target) return;
+    this.pendingHeroFocus = false;
+    target.focus({ preventScroll: true });
+  }
+
   ngOnDestroy() {
     this.destroyed = true;
     this.cancelArchiveSearch();
     this.routeSubscription?.unsubscribe(); this.loadVersion++;
+    this.heroFocusSubscription?.unsubscribe();
     this.archiveObserver?.disconnect();
     if (this.observeFrame !== undefined) cancelAnimationFrame(this.observeFrame);
   }
@@ -278,10 +294,14 @@ export class SeriesComponent implements OnInit, OnDestroy {
             this.activeEpisodeRangeIndex = Math.floor(savedEpisodeIndex / EPISODES_PER_RANGE);
             this.activeEpisodeIndex = savedEpisodeIndex % EPISODES_PER_RANGE;
           }
-          this.activeSection = 'seasons';
+          this.activeSection = (this.currentSeriesProgress || this.seasons[0]?.episodes?.length) ? 'hero' : 'seasons';
         }
       } else this.error = 'Dizi detayları yüklenemedi. Lütfen tekrar deneyin.';
       this.isLoading = false;
+      if (this.seriesData) {
+        this.pendingHeroFocus = true;
+        this.focusPendingHero();
+      }
     } catch (error) {
       if (version !== this.loadVersion) return;
       console.error('Error fetching series details:', error);
@@ -299,6 +319,7 @@ export class SeriesComponent implements OnInit, OnDestroy {
   selectEpisodeRange(index: number) {
     this.activeEpisodeRangeIndex = index;
     this.activeEpisodeIndex = 0;
+    if (this.activeSection === 'hero') this.activeSection = 'seasons';
   }
 
   isResumeEpisode(episode: Episode): boolean {
@@ -421,7 +442,9 @@ export class SeriesComponent implements OnInit, OnDestroy {
         }
         break;
       case 'ArrowDown':
-        if (this.activeSection === 'seasons') {
+        if (this.activeSection === 'hero') {
+          this.activeSection = 'seasons';
+        } else if (this.activeSection === 'seasons') {
           if (episodes.length) this.activeSection = 'episodes';
         } else {
           const next = this.activeEpisodeIndex + this.episodeColumns();

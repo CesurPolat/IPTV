@@ -75,13 +75,13 @@
         <div class="hero-actions" *ngIf="currentSeriesProgress || seasons[0]?.episodes?.length">
           <ng-container *ngIf="currentSeriesProgress as saved; else startSeries">
             <button #heroAction type="button" class="hero-primary" [disabled]="continueLoading"
-              (click)="resumeSeries(saved)" (keydown)="handleHeroKey($event, 0)">▶ Devam Et · S{{saved.season}} B{{saved.episode}}</button>
+              (focus)="activeSection = 'hero'" (click)="resumeSeries(saved)" (keydown)="handleHeroKey($event, 0)">▶ Devam Et · S{{saved.season}} B{{saved.episode}}</button>
             <button #heroAction type="button" *ngIf="seasons[0]?.episodes?.length" [disabled]="continueLoading"
-              (click)="playFirstEpisode()" (keydown)="handleHeroKey($event, 1)">1. Bölümden Başla</button>
+              (focus)="activeSection = 'hero'" (click)="playFirstEpisode()" (keydown)="handleHeroKey($event, 1)">1. Bölümden Başla</button>
           </ng-container>
           <ng-template #startSeries>
             <button #heroAction type="button" class="hero-primary"
-              (click)="playFirstEpisode()" (keydown)="handleHeroKey($event, 0)">▶ 1. Bölümü İzle</button>
+              (focus)="activeSection = 'hero'" (click)="playFirstEpisode()" (keydown)="handleHeroKey($event, 0)">▶ 1. Bölümü İzle</button>
           </ng-template>
         </div>
         <p *ngIf="continueLoading" role="status">Bölüm açılıyor...</p>

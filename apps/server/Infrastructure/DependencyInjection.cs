@@ -1,5 +1,6 @@
 ﻿using Application.Abstractions;
 using Infrastructure.Services.BroadcastScheduleServices;
+using Infrastructure.Services.Metadata;
 using Infrastructure.Services.Scraping;
 using IPTVAPI.Application.Abstractions;
 using IPTVAPI.Infrastructure.Services.ArchillectTV;
@@ -16,6 +17,12 @@ namespace Infrastructure
     {
         public static void AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
         {
+            services.AddHttpClient(TmdbMetadataService.HttpClientName, client =>
+            {
+                client.BaseAddress = new Uri("https://api.themoviedb.org/3/");
+                client.Timeout = TimeSpan.FromSeconds(10);
+            }).RemoveAllLoggers();
+            services.AddSingleton<IMetadataCatalogService, TmdbMetadataService>();
             services.AddTransient<IBroadcastScheduleService, BroadcastScheduleService>();
             services.AddTransient<IChannelSourceResolver, ChannelSourceResolver>();
             services.AddKeyedTransient<IStreamingService, DizipalService>("Dizipal");

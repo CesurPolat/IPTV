@@ -23,13 +23,15 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
     private readonly archillectStorageKey = 'archillectTvEnabled';
     private readonly autoSwitchStorageKey = 'channelAutoSwitchEnabled';
     private readonly onlyLiveStorageKey = 'onlyLiveEnabled';
-    private readonly baseSettingCount = 6;
+    private readonly searchTmdbLayoutStorageKey = 'searchTmdbLayout';
+    private readonly baseSettingCount = 7;
 
     readonly appVersion = environment.version;
     tvMode = false;
     isArchillectTvEnabled = true;
     isChannelAutoSwitchEnabled = false;
     isOnlyLiveEnabled = true;
+    searchTmdbLayout: 'grid' | 'list' = 'grid';
     tvChannelFilterMode: TvChannelFilterMode = 'all';
     availableTvChannels: Channel[] = [];
     isChannelFilterExpanded = false;
@@ -54,6 +56,7 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
         this.isOnlyLiveEnabled = this.readOnlyLiveSetting();
         this.isArchillectTvEnabled = this.readArchillectSetting();
         this.isChannelAutoSwitchEnabled = this.readAutoSwitchSetting();
+        this.searchTmdbLayout = this.readSearchTmdbLayoutSetting();
         this.tvChannelFilterMode = this.tvChannelsService.getTvChannelFilterMode();
         this.isAndroidPlatform = this.apkDownloadService.isAndroidSupported();
         this.applyOnlyLiveDependencies();
@@ -132,8 +135,14 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
         this.persistAutoSwitchSetting(this.isChannelAutoSwitchEnabled);
     }
 
-    toggleChannelFilterExpanded(): void {
+    toggleSearchTmdbLayout(): void {
         this.selectedSettingIndex = 5;
+        this.searchTmdbLayout = this.searchTmdbLayout === 'list' ? 'grid' : 'list';
+        this.persistSearchTmdbLayoutSetting(this.searchTmdbLayout);
+    }
+
+    toggleChannelFilterExpanded(): void {
+        this.selectedSettingIndex = 6;
         this.isChannelFilterExpanded = !this.isChannelFilterExpanded;
         if (!this.isChannelFilterExpanded && this.selectedSettingIndex > this.baseSettingCount - 1) {
             this.selectedSettingIndex = this.baseSettingCount - 1;
@@ -286,6 +295,8 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
                 } else if (this.selectedSettingIndex === 4) {
                     void this.onDownloadLatestApkClick();
                 } else if (this.selectedSettingIndex === 5) {
+                    this.toggleSearchTmdbLayout();
+                } else if (this.selectedSettingIndex === 6) {
                     this.toggleChannelFilterExpanded();
                 } else if (this.selectedSettingIndex === this.modeSelectionIndex) {
                     this.cycleTvChannelFilterMode(1);
@@ -386,6 +397,22 @@ export class SettingsComponent implements OnInit, AfterViewInit, OnDestroy {
     private persistAutoSwitchSetting(enabled: boolean): void {
         try {
             localStorage.setItem(this.autoSwitchStorageKey, String(enabled));
+        } catch {
+            // Ignore storage write issues to avoid breaking settings UI.
+        }
+    }
+
+    private readSearchTmdbLayoutSetting(): 'grid' | 'list' {
+        try {
+            return localStorage.getItem(this.searchTmdbLayoutStorageKey) === 'list' ? 'list' : 'grid';
+        } catch {
+            return 'grid';
+        }
+    }
+
+    private persistSearchTmdbLayoutSetting(layout: 'grid' | 'list'): void {
+        try {
+            localStorage.setItem(this.searchTmdbLayoutStorageKey, layout);
         } catch {
             // Ignore storage write issues to avoid breaking settings UI.
         }

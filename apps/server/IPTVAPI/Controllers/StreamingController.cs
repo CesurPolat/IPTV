@@ -37,6 +37,13 @@ namespace IPTVAPI.Controllers
         {
             // Query binding already decodes the URL once. A second decode corrupts signed URLs.
             var decodedUrl = url;
+            var movieParts = url.Split(':', 2);
+            if (movieParts is [("dizipal-movie" or "roketdizi-movie"), var slug])
+            {
+                if (!IsProviderSlug(slug)) return BadRequest();
+                var movieProvider = movieParts[0] == "roketdizi-movie" ? _roketdiziService : _dizipalService;
+                decodedUrl = await movieProvider.GetMoviePageUrl(slug);
+            }
             if (!Uri.TryCreate(decodedUrl, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
                 throw new ShortizleException(400, "invalid_url", "Geçerli bir bölüm adresi gerekiyor.");
             if (uri.Host.Equals("shortizle.com", StringComparison.OrdinalIgnoreCase))
@@ -167,8 +174,19 @@ namespace IPTVAPI.Controllers
         [HttpGet]
         public async Task<IActionResult> GetSeriesDetail(string seriesId)
         {
+            const string roketdiziPrefix = "roketdizi-series:";
+            if (seriesId.StartsWith(roketdiziPrefix, StringComparison.Ordinal))
+            {
+                var slug = seriesId[roketdiziPrefix.Length..];
+                if (!IsProviderSlug(slug)) return BadRequest();
+                return Ok(await _roketdiziService.GetSeriesDetail($"dizi/{slug}"));
+            }
+
             var decodedId = System.Web.HttpUtility.UrlDecode(seriesId);
             return Ok(await _dizipalService.GetSeriesDetail(decodedId));
         }
+
+        private static bool IsProviderSlug(string slug) =>
+            slug is { Length: > 0 and <= 250 } && slug.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_');
     }
 }

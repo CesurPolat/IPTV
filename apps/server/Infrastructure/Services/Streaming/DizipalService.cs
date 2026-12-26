@@ -257,6 +257,9 @@ namespace IPTVAPI.Infrastructure.Services.Streaming
                 TimeSpan.FromHours(24));
         }
 
+        public async Task<string> GetMoviePageUrl(string slug) =>
+            $"{(await GetLatestDomain()).TrimEnd('/')}/movie/{slug}";
+
         public async Task<List<StreamingRawResult>> SearchContent(string searchTerm)
         {
             var domain = await GetLatestDomain();

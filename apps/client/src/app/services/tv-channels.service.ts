@@ -25,6 +25,22 @@ export interface DizipalEpisode {
   description?: string;
 }
 
+export interface ProviderMatch {
+  provider: 'Shortizle' | 'Dizipal' | 'Roketdizi';
+  title: string;
+  source: string;
+  category: 'Series' | 'Movie';
+  matchedBy: 'imdb' | 'title';
+}
+
+interface LegacySearchResult {
+  imdb_id?: string | null;
+  name?: string | null;
+  alternative_name?: string | null;
+  type?: string | null;
+  provider_results: { provider: 0 | 1; slug: string | null }[];
+}
+
 export interface ShortizleTitle {
   id: string;
   slug: string;
@@ -274,6 +290,70 @@ export class TvChannelsService {
 
   async getShortizleCollections(): Promise<ShortizleCatalog> {
     return firstValueFrom(this.http.get<ShortizleCatalog>(`${TvChannelsService.baseUrl}/Streaming/Shortizle/collections`));
+  }
+
+  async findProviderMatches(params: {
+    title: string; originalTitle?: string; imdbId?: string | null; mediaType: 'movie' | 'tv';
+  }): Promise<ProviderMatch[]> {
+    const normalize = (title: string) => title.toLowerCase().replace(/ı/g, 'i')
+      .normalize('NFKD').replace(/\p{Mark}/gu, '').replace(/[^\p{Letter}\p{Number}]+/gu, ' ').trim();
+    const titles = new Set([params.title, params.originalTitle ?? ''].map(normalize).filter(Boolean));
+    const imdbId = params.imdbId?.trim().toLowerCase();
+    const category = params.mediaType === 'tv' ? 'Series' : 'Movie';
+    const originalTitle = params.originalTitle?.trim();
+    const title = params.title.trim();
+    const retryTitle = originalTitle && originalTitle !== title ? originalTitle : undefined;
+
+    const legacyMatches = async (searchTerm: string): Promise<ProviderMatch[]> => {
+      const rows = await firstValueFrom(this.http.get<LegacySearchResult[]>(
+        `${TvChannelsService.baseUrl}/streaming/Search`, { params: { searchTerm } }
+      ).pipe(timeout(15000)));
+
+      return rows.flatMap(row => {
+        const type = row.type?.toLowerCase();
+        if ((type === 'series' && category !== 'Series') || (type === 'movie' && category !== 'Movie')) return [];
+        const matched = imdbId
+          ? row.imdb_id?.trim().toLowerCase() === imdbId
+          : [row.name, row.alternative_name].some(name => !!name && titles.has(normalize(name)));
+        if (!matched) return [];
+
+        return row.provider_results.flatMap<ProviderMatch>(result => {
+          const provider = result.provider === 0 ? 'Dizipal' : result.provider === 1 ? 'Roketdizi' : undefined;
+          const slug = result.slug?.trim().match(/^(?:\/?(?:dizi|series|film|movie)\/)?([A-Za-z0-9_-]{1,250})\/?$/)?.[1];
+          if (!slug || !provider) return [];
+
+          const source = category === 'Movie'
+            ? `${provider.toLowerCase()}-movie:${slug}`
+            : provider === 'Roketdizi' ? `roketdizi-series:${slug}` : slug;
+          return [{
+            provider, source, category, title: row.name || title, matchedBy: imdbId ? 'imdb' : 'title'
+          }];
+        });
+      });
+    };
+
+    const shortizleMatches = async (q: string): Promise<ProviderMatch[]> => {
+      const query = new HttpParams().set('q', q).set('view', 'grid');
+      const result = await firstValueFrom(this.http.get<ShortizleSearchResult>(
+        `${TvChannelsService.baseUrl}/Streaming/Shortizle/search`, { params: query }
+      ).pipe(timeout(15000)));
+      return result.items.filter(item => !!item.url && titles.has(normalize(item.name))).map(item => ({
+        provider: 'Shortizle', category: 'Series', source: item.url, title: item.name, matchedBy: 'title'
+      }));
+    };
+
+    const lookup = async (search: (query: string) => Promise<ProviderMatch[]>) => {
+      const matches = await search(title || originalTitle || '');
+      return matches.length === 0 && retryTitle && title ? search(retryTitle) : matches;
+    };
+    const lookups = await Promise.allSettled([lookup(legacyMatches), lookup(shortizleMatches)]);
+    const matches = lookups.flatMap(result => result.status === 'fulfilled' ? result.value : []);
+    return [...new Map(matches.map(match => [`${match.provider}:${match.source}`, match])).values()];
+  }
+
+  resolveProviderMovie(source: string): Promise<string> | undefined {
+    if (!/^(?:dizipal|roketdizi)-movie:/.test(source)) return undefined;
+    return this.getVideoUrl(`${TvChannelsService.baseUrl}/Streaming/GetMediaUrl?url=${encodeURIComponent(source)}`);
   }
 
   async searchShortizle(query: ShortizleSearchQuery): Promise<ShortizleSearchResult> {
